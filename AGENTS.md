@@ -51,6 +51,7 @@ Você **pode alterar o funcionamento do bot** quando isso aumentar o lucro esper
   - Bons para entrega autônoma: landing page, site institucional, scripts/automação, scraping, planilhas, integrações de API simples, bots, correção de bugs pequenos.
   - Ruins: publicação em loja de apps, hardware, design/vídeo, plataforma grande, manutenção contínua, reuniões.
 - O envio continua com **aprovação humana** no Telegram (conexões escassas; cada proposta é um compromisso em nome do usuário). Envio automático só com aval explícito do usuário.
+- **Preço sugerido no chat, não pela IA do bot** (`proposal.sugerir_valor: false`, para economizar o Gemini gratuito de cerca de 20 req/dia; cada projeto novo já gasta 1 na triagem). Quando o usuário pedir sugestão de valor/prazo para um projeto, peça ao Sonnet (só leitura) que leia a entrada em `data/pending_approvals.json` (descrição completa, média dos concorrentes se houver, autonomia) e proponha valor e prazo justificados. Critérios: preço competitivo no 99Freelas (o cliente costuma fechar com o mais barato), esforço real de entrega por agente, mínimo de R$ 100 e de R$ 1.200 para app de celular. O usuário responde a mensagem no Telegram com "valor prazo"; o agente não envia nada.
 - Medir o resultado: `$PY bot/report.py`. O usuário marca "💬 Respondeu"/"🏆 Fechou" colando o link no Telegram.
 - Próximos passos possíveis: pipeline de entrega (projeto fechado → workspace → Sonnet implementa → prévia para o cliente) e calibração do preço pelo histórico.
 
