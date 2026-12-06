@@ -1,0 +1,238 @@
+"""JobSpy adapter: search, normalize and discover external application URLs."""
+import logging
+import math
+import re
+import time
+from dataclasses import dataclass
+from datetime import date, datetime, timezone
+from urllib.parse import parse_qs, urlsplit, urlunsplit
+
+import jobspy
+import pandas as pd
+import requests
+from bs4 import BeautifulSoup
+from jobspy.model import Country
+
+log = logging.getLogger(__name__)
+
+
+class ConfigError(ValueError):
+    pass
+
+
+@dataclass(frozen=True)
+class SearchSettings:
+    keywords: tuple[str, ...]
+    locations: tuple[str | None, ...] = (None,)
+    distance: int | None = None
+    results_wanted: int = 25
+    hours_old: int | None = 24
+    easy_apply_only: bool = False
+    detect_easy_apply: bool = True
+    company_ids: tuple[int, ...] = ()
+    country: str | None = None
+    interval_minutes: int = 60
+    dedupe_republished_days: int = 30
+
+
+def build_settings(config: dict) -> SearchSettings:
+    section = config.get("linkedin") or {}
+    search = section.get("search") or {}
+    monitoring = section.get("monitoring") or {}
+    keywords, locations = search.get("keywords", []), search.get("locations", [])
+    if not isinstance(keywords, list) or not keywords or not all(isinstance(k, str) and k.strip() for k in keywords):
+        raise ConfigError("keywords must be a nonempty list of strings")
+    if not isinstance(locations, list) or not all(isinstance(x, str) and x.strip() for x in locations):
+        raise ConfigError("locations must be a list of strings")
+    def integer(value, name, minimum, maximum=None, nullable=False):
+        if value is None and nullable:
+            return None
+        if isinstance(value, bool) or not isinstance(value, int) or value < minimum or (maximum is not None and value > maximum):
+            raise ConfigError(f"invalid {name}")
+        return value
+    country = search.get("country")
+    if country is not None and (not isinstance(country, str) or country not in {c.value for c in Country}):
+        raise ConfigError("invalid country")
+    ids = search.get("company_ids") or []
+    if not isinstance(ids, list) or any(isinstance(x, bool) or not isinstance(x, int) or x < 1 for x in ids):
+        raise ConfigError("invalid company_ids")
+    flags = [search.get("easy_apply_only", False), search.get("detect_easy_apply", True)]
+    if not all(isinstance(flag, bool) for flag in flags):
+        raise ConfigError("invalid boolean setting")
+    return SearchSettings(tuple(k.strip() for k in keywords), tuple(x.strip() for x in locations) or (None,),
+                          integer(search.get("distance"), "distance", 0, nullable=True),
+                          integer(search.get("results_wanted", 25), "results_wanted", 1, 200),
+                          integer(search.get("hours_old", 24), "hours_old", 1, nullable=True),
+                          *flags, tuple(ids), country,
+                          max(15, integer(monitoring.get("interval_minutes", 60), "interval_minutes", 0)),
+                          integer(monitoring.get("dedupe_republished_days", 30), "dedupe_republished_days", 0))
+
+
+def build_queries(settings: SearchSettings, easy_apply: bool, fetch_description: bool) -> list[dict]:
+    queries = []
+    for keyword in settings.keywords:
+        for location in settings.locations:
+            query = dict(site_name="linkedin", search_term=keyword, location=location, distance=settings.distance,
+                         results_wanted=settings.results_wanted, hours_old=settings.hours_old,
+                         fetch_description=fetch_description, description_format="markdown", verbose=0)
+            if easy_apply:
+                query["easy_apply"] = True
+            if settings.company_ids:
+                query["linkedin_company_ids"] = list(settings.company_ids)
+            if settings.country:
+                query["country_indeed"] = settings.country
+            queries.append(query)
+    return queries
+
+
+def _clean(value):
+    if value is None:
+        return None
+    try:
+        if pd.isna(value):
+            return None
+    except (ValueError, TypeError):
+        pass
+    if isinstance(value, str):
+        return value.strip() or None
+    return value
+
+
+def normalize_url(url) -> str:
+    url = _clean(url)
+    if not url:
+        return ""
+    parts = urlsplit(str(url))
+    return urlunsplit((parts.scheme, parts.netloc, parts.path.rstrip("/"), "", ""))
+
+
+def detect_workplace(title, location, description):
+    text = " ".join(str(x or "") for x in (title, location, description)).lower()
+    if re.search(r"híbrido|hibrido|hybrid", text):
+        return "hybrid"
+    if re.search(r"remot[oa]|remote|home[ -]office|work from home|anywhere", text):
+        return "remote"
+    return None
+
+
+def normalize_row(row: dict, now: datetime) -> dict | None:
+    external = _clean(row.get("id"))
+    title = _clean(row.get("title"))
+    url = normalize_url(row.get("job_url"))
+    if not external or not title or not url:
+        return None
+    external = str(external).removeprefix("li-")
+    if not external:
+        return None
+    def string(key):
+        value = _clean(row.get(key))
+        return str(value) if value is not None else None
+    def amount(key):
+        value = _clean(row.get(key))
+        try:
+            number = float(value)
+            return number if math.isfinite(number) else None
+        except (ValueError, TypeError):
+            return None
+    published = _clean(row.get("date_posted"))
+    try:
+        if isinstance(published, datetime):
+            published = published.date().isoformat()
+        elif isinstance(published, date):
+            published = published.isoformat()
+        elif published:
+            published = date.fromisoformat(str(published)).isoformat()
+    except ValueError:
+        published = None
+    emails = string("emails") or ""
+    description, location = string("description"), string("location")
+    return {"id": "li-" + external, "external_id": external, "source": "linkedin", "title": str(title),
+            "company": string("company"), "location": location, "description": description,
+            "workplace_type": detect_workplace(title, location, description), "employment_type": string("job_type"),
+            "seniority": string("job_level"), "salary_min": amount("min_amount"), "salary_max": amount("max_amount"),
+            "currency": string("currency"), "salary_interval": string("interval"), "published_at": published,
+            "discovered_at": now.isoformat(), "job_url": url, "application_url": None, "easy_apply": None,
+            "emails": [x.strip() for x in emails.split(",") if x.strip()], "company_url": string("company_url"),
+            "job_function": string("job_function"), "company_industry": string("company_industry")}
+
+
+@dataclass
+class SearchResult:
+    jobs: list[dict]
+    invalid: int
+    duplicates_in_batch: int
+    errors: list[str]
+    blocked: bool
+    queries: int
+    duration_s: float
+
+
+def search(settings: SearchSettings, scrape=None, sleep=time.sleep) -> SearchResult:
+    scrape = scrape or jobspy.scrape_jobs
+    started = time.monotonic()
+    result = SearchResult([], 0, 0, [], False, 0, 0.0)
+    seen, easy_ids = set(), set()
+    passes = [(settings.easy_apply_only, True)]
+    if settings.detect_easy_apply and not settings.easy_apply_only:
+        passes.append((True, False))
+    for easy, descriptions in passes:
+        for query in build_queries(settings, easy, descriptions):
+            result.queries += 1
+            frame = None
+            for attempt in range(3):
+                try:
+                    frame = scrape(**query)
+                    errors = frame.attrs.get("errors") or {}
+                    if errors:
+                        raise RuntimeError(str(errors))
+                    break
+                except Exception as exc:
+                    message = str(exc)
+                    result.blocked |= any(x in message.lower() for x in ("403", "429", "blocked"))
+                    frame = None
+                    if isinstance(exc, ValueError) or attempt == 2:
+                        result.errors.append(message)
+                        break
+                    sleep((30, 90)[attempt])
+            if frame is None:
+                continue
+            records = frame.to_dict("records")
+            log.info("Search term=%s location=%s rows=%d", query["search_term"], query["location"], len(records))
+            for row in records:
+                if not descriptions:
+                    value = _clean(row.get("id"))
+                    if value:
+                        easy_ids.add("li-" + str(value).removeprefix("li-"))
+                    continue
+                job = normalize_row(row, datetime.now(timezone.utc))
+                if job is None:
+                    result.invalid += 1
+                elif job["id"] in seen:
+                    result.duplicates_in_batch += 1
+                else:
+                    seen.add(job["id"])
+                    if easy:
+                        job["easy_apply"] = True
+                    result.jobs.append(job)
+    for job in result.jobs:
+        if job["id"] in easy_ids:
+            job["easy_apply"] = True
+    result.duration_s = time.monotonic() - started
+    return result
+
+
+def fetch_application_url(job_url, http_get=requests.get) -> tuple[str | None, str | None]:
+    """Read LinkedIn's public applyUrl; JobSpy 1.5 does not provide a direct URL."""
+    try:
+        response = http_get(job_url, timeout=15, headers={"User-Agent": "Mozilla/5.0"})
+        response.raise_for_status()
+        element = BeautifulSoup(response.text, "html.parser").find("code", id="applyUrl")
+        if element is None:
+            return None, None
+        link = element.get_text().strip()
+        if not link:
+            link = "".join(str(x) for x in element.contents).strip(" -\n")
+        url = parse_qs(urlsplit(link).query).get("url", [None])[0]
+        return url, None
+    except Exception as exc:
+        return None, str(exc)
