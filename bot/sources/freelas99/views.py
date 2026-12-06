@@ -357,6 +357,16 @@ def _texto_variante_line(proposal: dict) -> str | None:
     return f"<b>Estilo do texto:</b> {TEXTO_VARIANTE_LABELS.get(variante, variante)}"
 
 
+def _autonomia_line(proposal: dict) -> str | None:
+    """Chance de entrega autônoma estimada pela IA (triagem_autonomia); None em propostas antigas."""
+    autonomia = proposal.get("autonomia")
+    if autonomia is None:
+        return None
+    motivo = proposal.get("motivo_autonomia")
+    sufixo = f" — {esc(motivo)}" if motivo else ""
+    return f"🤖 <b>Entrega autônoma:</b> {autonomia}%{sufixo}"
+
+
 def notify_proposal_result(
     project: dict, proposal: dict | None, status: str, detail: str, simulated: bool = False
 ) -> None:
@@ -446,6 +456,9 @@ def approval_text(project: dict, proposal: dict) -> str:
     variante_line = _texto_variante_line(proposal)
     if variante_line:
         valores += f"{variante_line}\n"
+    autonomia_line = _autonomia_line(proposal)
+    if autonomia_line:
+        valores += f"{autonomia_line}\n"
     # A cota diária não bloqueia a fila — mostra o ritmo do dia aqui pro usuário decidir
     # se vale gastar uma conexão extra. Pode passar de Y (ex: 11/8).
     valores += f"{_propostas_hoje_line('pending', simulated=False)}\n"

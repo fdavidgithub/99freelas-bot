@@ -36,6 +36,10 @@ ANUNCIO_DE_FREELANCER = "parece anúncio de freelancer, não pedido de cliente"
 # Idem: projeto fora da área — design, vetor, vídeo, protótipo sem programar (filter.fora_da_area
 # + ai_writer.classify_project).
 FORA_DA_AREA = "fora da área (não envolve programação)"
+# Idem: a IA estima que um agente de código não entrega sozinho (triagem_autonomia no config —
+# conexão só vale a pena no que dá pra entregar com pouca interação humana).
+BAIXA_AUTONOMIA = "baixa chance de entrega autônoma por agente de IA"
+AUTONOMIA_MINIMO_PADRAO = 60
 
 
 def _finish(
@@ -107,7 +111,7 @@ def _read_client_first_name(page: Page) -> str | None:
 
 def _triagem(project: dict, full_description: str | None, config: dict) -> str | None:
     """
-    Motivo completo pra ignorar o projeto (ANUNCIO_DE_FREELANCER / FORA_DA_AREA), ou None.
+    Motivo completo pra ignorar o projeto (ANUNCIO_DE_FREELANCER / FORA_DA_AREA / BAIXA_AUTONOMIA), ou None.
     Regras na descrição COMPLETA (o card só tem um trecho) e, se não pegarem, UMA chamada à
     IA cobrindo as duas checagens que tiverem `usar_ia` ligado.
     """
@@ -123,7 +127,9 @@ def _triagem(project: dict, full_description: str | None, config: dict) -> str |
             return f"{FORA_DA_AREA}: {motivo}"
     ia_anuncio = anuncios and (config.get("anuncios_de_freelancer") or {}).get("usar_ia")
     ia_area = area and (config.get("fora_da_area") or {}).get("usar_ia")
-    if not full_description or not (ia_anuncio or ia_area):
+    cfg_aut = config.get("triagem_autonomia") or {}
+    ia_autonomia = bool(cfg_aut.get("ativo"))
+    if not full_description or not (ia_anuncio or ia_area or ia_autonomia):
         return None
     triagem = ai_writer.classify_project(project, full_description, config)
     if not triagem:
@@ -132,6 +138,17 @@ def _triagem(project: dict, full_description: str | None, config: dict) -> str |
         return f"{ANUNCIO_DE_FREELANCER}: a IA classificou como anúncio"
     if ia_area and not triagem["programacao"]:
         return f"{FORA_DA_AREA}: a IA classificou como trabalho sem programação"
+    autonomia = triagem.get("autonomia")
+    if ia_autonomia and autonomia is not None:
+        # Copiado pra proposta em prepare_proposal (a mensagem de aprovação mostra).
+        project["autonomia"] = autonomia
+        project["motivo_autonomia"] = triagem.get("motivo_autonomia") or ""
+        try:
+            minimo = int(cfg_aut.get("minimo", AUTONOMIA_MINIMO_PADRAO))
+        except (TypeError, ValueError):
+            minimo = AUTONOMIA_MINIMO_PADRAO
+        if autonomia < minimo:
+            return f"{BAIXA_AUTONOMIA}: {autonomia}% (mínimo {minimo}%) — {project['motivo_autonomia']}"
     return None
 
 
@@ -203,7 +220,7 @@ def prepare_proposal(
 
     check_exclude: se True, aplica keywords_exclude também na descrição completa e devolve
     (None, "EXCLUIDO_PELO_FILTRO: '<palavra>'") antes de chamar qualquer IA; depois, a triagem
-    de anúncio de freelancer / fora da área (_triagem). Só a varredura
+    de anúncio de freelancer / fora da área / baixa autonomia (_triagem). Só a varredura
     usa — link colado no Telegram não passa pelo filtro.
     """
     if valor_manual(config):
@@ -273,6 +290,9 @@ def prepare_proposal(
     # a descrição completa na mensagem de aprovação, sem precisar de mais um parâmetro.
     proposal["full_description"] = full_description
     proposal["promovida"] = promocao
+    if project.get("autonomia") is not None:
+        proposal["autonomia"] = project["autonomia"]
+        proposal["motivo_autonomia"] = project.get("motivo_autonomia", "")
     if promocao and require_average and lowest_bid is None:
         # Só não esperou a média por causa da promoção: se ela for perdida até o envio,
         # finalize_submission devolve PROMOCAO_INDISPONIVEL em vez de enviar.

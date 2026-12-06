@@ -622,7 +622,7 @@ def suggest_price_and_deadline(
 _CLASSIFY_SYSTEM_PROMPT = (
     "Você faz a triagem de textos publicados como 'projeto' no 99Freelas, um site onde clientes "
     "publicam trabalhos para contratar freelancers. O freelancer que vai ler é DESENVOLVEDOR DE "
-    "SOFTWARE (sites, sistemas, aplicativos, automações, integrações). Responda duas coisas:\n"
+    "SOFTWARE (sites, sistemas, aplicativos, automações, integrações). Responda quatro coisas:\n"
     "1. tipo: 'pedido' se alguém quer contratar um trabalho; 'anuncio' se é um profissional "
     "oferecendo o próprio serviço (se apresenta, lista o que faz, convida a contratá-lo). "
     "Na dúvida, 'pedido'.\n"
@@ -631,13 +631,25 @@ _CLASSIFY_SYSTEM_PROMPT = (
     "que o cliente JÁ TEM e quer transformar em site/app conta como true. false se o trabalho é "
     "só criar ou editar arte, vetor, logotipo, ilustração, identidade visual, vídeo, foto, texto, "
     "ou só desenhar telas/protótipo (ex: no Figma) sem implementar. Na dúvida, true.\n"
-    'Responda APENAS com um objeto JSON válido, sem markdown: {"tipo": "pedido", "programacao": true}.'
+    "3. autonomia: inteiro de 0 a 100 com a chance de um agente de IA de código entregar este "
+    "trabalho SOZINHO, de ponta a ponta, com qualidade e pouca interação humana, dado o escopo "
+    "descrito. Alto (70-100): landing page, site institucional estático, script/automação em "
+    "Python ou JS, scraping, planilha/macro, integração simples de API, bot de Telegram/WhatsApp "
+    "via API, correção de bug em código pequeno, conversão de arquivos. Baixo (0-40): publicar app "
+    "em loja, hardware, reunião/presencial, design gráfico ou vídeo, manutenção contínua/vínculo, "
+    "plataforma grande (marketplace, SaaS completo, 'MVP de plataforma'), acesso a sistema legado "
+    "do cliente sem especificação, tráfego pago/marketing. Escopo vago ou grande demais: baixe.\n"
+    "4. motivo_autonomia: uma frase curta (até 120 caracteres) justificando o número.\n"
+    'Responda APENAS com um objeto JSON válido, sem markdown: {"tipo": "pedido", "programacao": '
+    'true, "autonomia": 85, "motivo_autonomia": "landing page estática, escopo claro"}.'
 )
 
 
 def classify_project(project: dict, full_description: str, config: dict) -> dict | None:
     """
-    Triagem do projeto pela IA numa chamada só: {"anuncio": bool, "programacao": bool}.
+    Triagem do projeto pela IA numa chamada só: {"anuncio": bool, "programacao": bool} e,
+    quando a IA devolve um valor válido, "autonomia" (int 0-100) e "motivo_autonomia" (str).
+    Autonomia ausente/inválida só omite as chaves — não invalida o resto (nunca barra por isso).
     1ª camada são as regras de filter.py (anuncio_de_freelancer, fora_da_area); esta confere os
     que passaram. None se a IA falhar ou responder fora do formato — o chamador segue normal
     (na dúvida, nunca perde projeto).
@@ -660,7 +672,13 @@ def classify_project(project: dict, full_description: str, config: dict) -> dict
         return None
     if tipo not in ("pedido", "anuncio") or not isinstance(programacao, bool):
         return None
-    return {"anuncio": tipo == "anuncio", "programacao": programacao}
+    resultado = {"anuncio": tipo == "anuncio", "programacao": programacao}
+    autonomia = data.get("autonomia") if isinstance(data, dict) else None
+    if isinstance(autonomia, (int, float)) and not isinstance(autonomia, bool) and 0 <= autonomia <= 100:
+        resultado["autonomia"] = int(autonomia)
+        motivo = data.get("motivo_autonomia")
+        resultado["motivo_autonomia"] = motivo.strip()[:200] if isinstance(motivo, str) else ""
+    return resultado
 
 
 PORTFOLIO_TITULO_MAX = 50  # maxlength de #titulo no formulário de portfólio do 99Freelas

@@ -36,6 +36,16 @@ fora_da_area:
   ignorar: true   # regras no código (filter.fora_da_area); sem a seção = true
   usar_ia: true   # sem a seção = false
 
+# Triagem por autonomia (as conexões são poucas: gastar só no que um agente de IA de código
+# entrega sozinho — landing page, script, scraping, automação, integração simples...). A IA
+# estima 0-100 na MESMA chamada da triagem acima (nenhuma chamada extra) e, abaixo de `minimo`,
+# o projeto da varredura é ignorado (sem gastar conexão nem a IA do texto). Link colado não é
+# barrado. Com ativo: true a triagem por IA roda mesmo com os usar_ia acima desligados.
+# Falha da IA ou resposta sem o número = segue normal. Sem a seção = desligado.
+triagem_autonomia:
+  ativo: false
+  minimo: 60   # 0-100; a mensagem de aprovação mostra a estimativa
+
 # Orçamento mínimo aceito, em R$. Deixe null pra não filtrar por mínimo.
 budget_min: null
 
