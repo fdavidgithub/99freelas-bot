@@ -13,6 +13,7 @@ houve com selectors.py).
 import html
 import json
 import os
+import time
 
 import requests
 import urllib3.util.connection
@@ -77,6 +78,10 @@ def send_message(text: str, reply_markup: dict | None = None) -> None:
         log.warning("Erro ao enviar notificação Telegram: %s", e)
 
 
+_METODOS_COM_RETRY = frozenset({"getUpdates"})
+_RETRY_PAUSAS = (1, 2)  # segundos antes de cada nova tentativa (até 2 retentativas)
+
+
 def call(method: str, payload: dict) -> dict | list | None:
     """
     Chamada genérica pra qualquer método da Bot API (sendMessage com teclado,
@@ -87,20 +92,32 @@ def call(method: str, payload: dict) -> dict | list | None:
     if not token:
         log.warning("TELEGRAM_BOT_TOKEN não configurado — chamada Telegram (%s) ignorada.", method)
         return None
-    try:
-        resp = requests.post(TELEGRAM_API_URL.format(token=token, method=method), json=payload, timeout=15)
-        data = resp.json()
-        if not data.get("ok"):
-            # Clique respondido tarde (o bot estava ocupado numa varredura/envio): o clique já
-            # foi tratado, só o "toast" expirou. Não é erro — WARNING iria pro Telegram como
-            # ruído a cada clique feito durante um envio (visto 2026-12-05).
-            nivel = log.info if method == "answerCallbackQuery" and "query is too old" in str(data.get("description")) else log.warning
-            nivel("Chamada Telegram %s falhou: %s", method, data)
+    # Só métodos de LEITURA idempotentes refazem a chamada em queda de conexão (ex: "Connection
+    # reset by peer" do getUpdates); sendMessage/edit*/answerCallbackQuery poderiam duplicar.
+    pausas = _RETRY_PAUSAS if method in _METODOS_COM_RETRY else ()
+    for tentativa in range(len(pausas) + 1):
+        try:
+            resp = requests.post(TELEGRAM_API_URL.format(token=token, method=method), json=payload, timeout=15)
+            data = resp.json()
+            if not data.get("ok"):
+                # Clique respondido tarde (o bot estava ocupado numa varredura/envio): o clique já
+                # foi tratado, só o "toast" expirou. Não é erro — WARNING iria pro Telegram como
+                # ruído a cada clique feito durante um envio (visto 2026-12-05).
+                nivel = log.info if method == "answerCallbackQuery" and "query is too old" in str(data.get("description")) else log.warning
+                nivel("Chamada Telegram %s falhou: %s", method, data)
+                return None
+            return data.get("result")
+        except requests.exceptions.ConnectionError as e:
+            if tentativa < len(pausas):
+                log.debug("Erro de conexão na chamada Telegram %s (tentativa %d): %s", method, tentativa + 1, e)
+                time.sleep(pausas[tentativa])
+                continue
+            log.warning("Erro na chamada Telegram %s: %s", method, e)
             return None
-        return data.get("result")
-    except Exception as e:
-        log.warning("Erro na chamada Telegram %s: %s", method, e)
-        return None
+        except Exception as e:
+            log.warning("Erro na chamada Telegram %s: %s", method, e)
+            return None
+    return None
 
 
 def send_with_keyboard(text: str, reply_markup: dict | None) -> int | None:
