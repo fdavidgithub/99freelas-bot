@@ -145,6 +145,8 @@ def send_approval_message(text: str, keyboard: dict) -> int | None:
 
 _FINAL_LABELS = {
     "sent": "✅ Aprovada e enviada",
+    "manual": "📝 Currículo pronto — candidatura manual",
+    "queued": "⏳ Candidatura automática em andamento",
     "rejected": "❌ Rejeitada",
     "failed": "⚠️ Falha no envio",
     "deferred": "⏸️ Não enviada",

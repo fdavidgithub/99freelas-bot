@@ -202,3 +202,25 @@ def test_erro_no_tick_de_uma_fonte_nao_pula_as_outras(telegram):
 
     main.background_tick(Dispatcher(), [Quebrada(), Ok()], frozenset(), {})
     assert Ok.ticks == 1
+
+
+def test_manual_delivery_uses_source_label(telegram):
+    class Manual(_FonteFake):
+        def delivered_outcome(self, entry):
+            return "manual"
+
+    source = Manual()
+    source.run_cycle({})
+    approvals.record_decision("fk-1", "approved")
+    source.resolve_approval(approvals.get_decided_unresolved()[0])
+    label = telegram.last("editMessageReplyMarkup")["reply_markup"]["inline_keyboard"][0][0]["text"]
+    assert label == "📝 Currículo pronto — candidatura manual"
+
+
+def test_default_delivery_label_is_sent(telegram):
+    source = _FonteFake()
+    source.run_cycle({})
+    approvals.record_decision("fk-1", "approved")
+    source.resolve_approval(approvals.get_decided_unresolved()[0])
+    label = telegram.last("editMessageReplyMarkup")["reply_markup"]["inline_keyboard"][0][0]["text"]
+    assert label == "✅ Aprovada e enviada"
