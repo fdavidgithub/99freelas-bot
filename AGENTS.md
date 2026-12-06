@@ -35,15 +35,13 @@ Você **pode alterar o funcionamento do bot** quando isso aumentar o lucro esper
 3. Arme o monitor (ferramenta Monitor, `timeout_ms` 1800000, rearmar a cada expiração):
    ```bash
    cd /home/fdavid/orca/workspaces/99freelas-bot/test-99freelas
-   ( tail -n0 -F logs/bot.log logs/main.out 2>/dev/null | grep -E --line-buffered "WARNING|ERROR|CRITICAL|Traceback|Exception|Killed|[1-9][0-9]* projetos? novos|BAIXA_AUTONOMIA|FORA_DA_AREA|ANUNCIO|Triagem '|[Ee]nviad|preparar proposta" | awk '
-     /getUpdates: \(.Connection aborted/ { now=systime(); n=(now-last<120)?n+1:1; last=now; if (n>=3) { print "QUEDAS_SEGUIDAS_TELEGRAM (" n " em sequência): " $0; fflush() } next }
-     { print; fflush() }' ) &
+   ( tail -n0 -F logs/bot.log logs/main.out 2>/dev/null | grep -E --line-buffered "WARNING|ERROR|CRITICAL|Traceback|Exception|Killed|[1-9][0-9]* projetos? novos|BAIXA_AUTONOMIA|FORA_DA_AREA|ANUNCIO|Triagem '|[Ee]nviad|preparar proposta" ) &
    while true; do
      if ! pgrep -f "python bot/main.py" >/dev/null; then echo "BOT_PARADO: processo python bot/main.py não está mais rodando"; sleep 300; fi
      sleep 10
    done
    ```
-   O reset isolado de `getUpdates` ("Connection reset by peer") é ruído conhecido: o offset só avança depois de sucesso, então nenhum clique se perde (triado em 2026-12-06). Por isso o monitor só avisa a partir de 3 seguidos em menos de 2 minutos.
+   O reset isolado de `getUpdates` ("Connection reset by peer") é ruído conhecido: o offset só avança depois de sucesso, então nenhum clique se perde (triado em 2026-12-06). Desde 2026-12-06 o `getUpdates` refaz a chamada 2 vezes antes de logar, então cada WARNING dele já significa 3 falhas seguidas e o monitor avisa todos.
 4. Peça ao Haiku uma triagem do log desde o último início (o que aconteceu enquanto a máquina estava desligada ou o bot parado).
 5. Em cada evento do monitor: Haiku faz a triagem → se `CORRECAO_DE_CODIGO: sim`, o Sonnet corrige (worktree isolada + testes) → o Opus junta e informa o usuário. Problemas transitórios (rede, 503 da IA) ou que dependem do usuário (reimportar cookies) só viram aviso curto.
 
