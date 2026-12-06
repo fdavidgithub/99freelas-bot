@@ -134,6 +134,11 @@ def _triagem(project: dict, full_description: str | None, config: dict) -> str |
     triagem = ai_writer.classify_project(project, full_description, config)
     if not triagem:
         return None
+    if triagem.get("autonomia") is not None:
+        log.info(
+            f"Triagem '{project.get('title')}': autonomia {triagem['autonomia']}% — "
+            f"{triagem.get('motivo_autonomia') or 'sem motivo'}"
+        )
     if ia_anuncio and triagem["anuncio"]:
         return f"{ANUNCIO_DE_FREELANCER}: a IA classificou como anúncio"
     if ia_area and not triagem["programacao"]:
@@ -170,6 +175,15 @@ def _button_reappears(page: Page, timeout: int = 5000) -> bool:
         return True
     except PlaywrightTimeoutError:
         return False
+
+
+def _motivo_sem_botao(page: Page) -> str:
+    """Motivo de PROPOSAL_BUTTON ausente (fechado > Premium > genérico). Só presença, nunca clique."""
+    if page.query_selector(sel.PROJECT_CLOSED_MARKER):
+        return "projeto foi fechado"
+    if page.query_selector(sel.PROPOSAL_PREMIUM_REQUIRED_MARKER):
+        return "requer plano Freelancer Premium ativo pra propor nesse projeto"
+    return "botão 'Enviar proposta' não encontrado (projeto pode ter fechado)"
 
 
 def is_logged_in(page: Page) -> bool:
@@ -247,6 +261,10 @@ def prepare_proposal(
         kw = excluded_keyword(f"{project.get('title', '')} {full_description or ''}", config)
         if kw:
             return None, f"{EXCLUIDO_PELO_FILTRO}: '{kw}'"
+        # Botão ANTES da IA (2026-12-06, projeto 803231): sem Premium/projeto fechado o botão não
+        # existe e a cota gratuita do Gemini era gasta à toa na triagem. Só presença, nunca clique.
+        if not _button_reappears(page):
+            return None, _motivo_sem_botao(page)
         motivo = _triagem(project, full_description, config)
         if motivo:
             return None, motivo
@@ -267,11 +285,7 @@ def prepare_proposal(
         # na página — checagem por presença, nunca clique, mesmo padrão de sempre.
         if _button_reappears(page):
             return None, "clique em 'Enviar proposta' expirou mas o botão ainda existe na página (tentar de novo)"
-        if page.query_selector(sel.PROJECT_CLOSED_MARKER):
-            return None, "projeto foi fechado"
-        if page.query_selector(sel.PROPOSAL_PREMIUM_REQUIRED_MARKER):
-            return None, "requer plano Freelancer Premium ativo pra propor nesse projeto"
-        return None, "botão 'Enviar proposta' não encontrado (projeto pode ter fechado)"
+        return None, _motivo_sem_botao(page)
 
     lowest_bid = _read_lowest_bid(page)
     # Só um freelancer por projeto pode promover — quando a vaga está livre, vale mais

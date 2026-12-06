@@ -7,6 +7,7 @@ varredura ignora o projeto. Link colado não passa pela triagem.
 import pytest
 
 from bot import ai_writer, connections, scraper, storage, submitter
+from bot import site_selectors as sel
 from tests.conftest import project_99
 from tests.test_anuncio_freelancer import PID, FakePage
 from tests.test_approval_rendering import proposal_99
@@ -155,3 +156,33 @@ def test_linha_na_mensagem_de_aprovacao(api):
 def test_sem_autonomia_a_mensagem_fica_igual(api):
     text, _ = api.render_approval(project_99(), proposal_99())
     assert "Entrega autônoma" not in text
+
+
+# --- botão de propor ANTES da IA (projeto 803231, 2026-12-06) --------------------------------
+
+
+@pytest.mark.parametrize("marcador, trecho", [
+    (sel.PROPOSAL_PREMIUM_REQUIRED_MARKER, "Premium"),
+    (sel.PROJECT_CLOSED_MARKER, "fechado"),
+    (None, "não encontrado"),
+])
+def test_sem_botao_nao_chama_a_ia(ia, marcador, trecho):
+    ia["resposta"] = {"anuncio": False, "programacao": True, "autonomia": 90}
+    presentes = (marcador,) if marcador else ()
+    proposal, motivo = submitter.prepare_proposal(FakePage(DESC, presentes), project_99(), ATIVA, check_exclude=True)
+    assert proposal is None and trecho in motivo
+    assert ia["chamadas"] == 0
+
+
+def test_fechado_tem_prioridade_sobre_premium(ia):
+    page = FakePage(DESC, (sel.PROJECT_CLOSED_MARKER, sel.PROPOSAL_PREMIUM_REQUIRED_MARKER))
+    _, motivo = submitter.prepare_proposal(page, project_99(), ATIVA, check_exclude=True)
+    assert "fechado" in motivo and ia["chamadas"] == 0
+
+
+def test_com_botao_chama_a_ia_uma_vez_e_loga(ia, caplog):
+    ia["resposta"] = {"anuncio": False, "programacao": True, "autonomia": 20, "motivo_autonomia": "plataforma grande"}
+    with caplog.at_level("INFO"):
+        _, motivo = submitter.prepare_proposal(FakePage(DESC), project_99(), ATIVA, check_exclude=True)
+    assert motivo.startswith(submitter.BAIXA_AUTONOMIA) and ia["chamadas"] == 1
+    assert any("autonomia 20% — plataforma grande" in r.getMessage() for r in caplog.records)

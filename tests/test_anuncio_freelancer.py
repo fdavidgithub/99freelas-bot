@@ -4,6 +4,7 @@
 passarem, a IA (ai_writer.classify_project).
 """
 import pytest
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 from bot import ai_writer, connections, scraper, storage, submitter
 from bot import site_selectors as sel
@@ -70,14 +71,23 @@ class _El:
 
 
 class FakePage:
-    def __init__(self, descricao):
+    def __init__(self, descricao, presentes=(sel.PROPOSAL_BUTTON,)):
         self.descricao = descricao
+        # seletores presentes na página além da descrição (por padrão, só o botão de propor)
+        self.presentes = set(presentes)
 
     def goto(self, *a, **k):
         pass
 
     def query_selector(self, selector):
-        return _El(self.descricao) if selector == sel.PROJECT_PAGE_DESCRIPTION else None
+        if selector == sel.PROJECT_PAGE_DESCRIPTION:
+            return _El(self.descricao)
+        return _El("") if selector in self.presentes else None
+
+    def wait_for_selector(self, selector, **k):
+        if selector not in self.presentes:
+            raise PlaywrightTimeoutError("ausente")
+        return _El("")
 
     def expect_navigation(self, **k):
         pytest.fail("não devia clicar em 'Enviar proposta'")
