@@ -2,6 +2,8 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+Diretivas de operação dos agentes (orquestração, monitoramento, reinício da sessão): @AGENTS.md
+
 ## O que é
 
 Um bot em Python (baseado em Playwright) que monitora novos projetos no [99Freelas](https://www.99freelas.com.br) (marketplace brasileiro de freelancers), filtra os projetos com base num perfil configurado pelo usuário, monta a proposta (texto via IA, oferta/prazo calculados ou sugeridos por IA) e manda pro Telegram pra aprovação humana antes de qualquer envio real — **não há mais envio 100% automático** (havia antes desta sessão; substituído por um portão de aprovação, ver `approvals.py`/`notifier.py` na Arquitetura abaixo). Feito para rodar continuamente (24/7) via Docker num servidor. Todos os comentários, logs e docs do código estão em português (pt-BR); mantenha essa convenção ao editar este repositório.
