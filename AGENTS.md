@@ -35,7 +35,7 @@ Você **pode alterar o funcionamento do bot** quando isso aumentar o lucro esper
 3. Arme o monitor (ferramenta Monitor, `timeout_ms` 1800000, rearmar a cada expiração):
    ```bash
    cd /home/fdavid/orca/workspaces/99freelas-bot/test-99freelas
-   ( tail -n0 -F logs/bot.log logs/main.out 2>/dev/null | grep -E --line-buffered "WARNING|ERROR|CRITICAL|Traceback|Exception|Killed|[1-9][0-9]* projetos? novos|BAIXA_AUTONOMIA|FORA_DA_AREA|ANUNCIO|Triagem '|[Ee]nviad|preparar proposta" ) &
+   ( tail -n0 -F logs/bot.log logs/main.out 2>/dev/null | grep -E --line-buffered "WARNING|ERROR|CRITICAL|Traceback|Exception|Killed|[1-9][0-9]* projetos? novos|BAIXA_AUTONOMIA|FORA_DA_AREA|ANUNCIO|Triagem '|[Ee]nviad|preparar proposta|[Ii]gnorad|EXCLUIDO|Aguardando aprovação" ) &
    while true; do
      if ! pgrep -f "python bot/main.py" >/dev/null; then echo "BOT_PARADO: processo python bot/main.py não está mais rodando"; sleep 300; fi
      sleep 10
