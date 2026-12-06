@@ -91,7 +91,11 @@ def call(method: str, payload: dict) -> dict | list | None:
         resp = requests.post(TELEGRAM_API_URL.format(token=token, method=method), json=payload, timeout=15)
         data = resp.json()
         if not data.get("ok"):
-            log.warning("Chamada Telegram %s falhou: %s", method, data)
+            # Clique respondido tarde (o bot estava ocupado numa varredura/envio): o clique já
+            # foi tratado, só o "toast" expirou. Não é erro — WARNING iria pro Telegram como
+            # ruído a cada clique feito durante um envio (visto 2026-12-05).
+            nivel = log.info if method == "answerCallbackQuery" and "query is too old" in str(data.get("description")) else log.warning
+            nivel("Chamada Telegram %s falhou: %s", method, data)
             return None
         return data.get("result")
     except Exception as e:

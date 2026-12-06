@@ -122,6 +122,35 @@ def _prazo_abaixo_da_media(media_prazo: int, proposal_cfg: dict) -> int:
     return max(1, round(media_prazo * (1 - desconto / 100)))
 
 
+def _sugestao_para_manual(
+    project: dict, full_description: str, config: dict, proposal_cfg: dict,
+    lowest_bid: float | None, media_prazo: int | None,
+) -> tuple[float, int] | None:
+    """
+    Valor/prazo sugeridos pela IA pro modo manual — mesma regra do modo "ia" (teto na média
+    dos concorrentes, senão desconto competitivo), arredondado pra dezena. Falha da IA →
+    None (a mensagem só não mostra a sugestão; nunca impede o pedido de aprovação).
+    """
+    try:
+        sugestao = ai_writer.suggest_price_and_deadline(
+            project, full_description, config, lowest_bid=lowest_bid, media_prazo=media_prazo
+        )
+    except Exception as e:  # sugestão é só ajuda — nunca derruba o preparo
+        log.warning("Sugestão de valor pela IA falhou pra '%s': %s", project.get("title"), e)
+        return None
+    if sugestao is None:
+        return None
+    oferta, prazo = sugestao
+    if lowest_bid:
+        oferta = min(oferta, _arredondar_para_baixo(lowest_bid))
+    else:
+        oferta = _aplicar_desconto_competitivo(oferta, proposal_cfg)
+    if media_prazo:
+        prazo = min(prazo, _prazo_abaixo_da_media(media_prazo, proposal_cfg))
+    oferta = max(10.0, float(int(oferta // 10) * 10))
+    return oferta, max(1, int(prazo))
+
+
 def gerar_texto_ia(project: dict, full_description: str, config: dict, variante: str) -> str | None:
     """
     generate_proposal_text com o material do portfólio quando o cliente pede experiência
@@ -299,10 +328,17 @@ def build_proposal(
     orcamento_cliente = budget or proposal_cfg.get("oferta_fixa") or 0
     prazo_dias = proposal_cfg.get("prazo_dias", 7)
 
+    sugestao_manual = None
     if valor_manual(config):
-        # Valor e prazo digitados pelo usuário no Telegram — sem IA de preço (preparo mais
-        # rápido). A média dos concorrentes, se houver, só aparece como referência.
+        # Valor e prazo digitados pelo usuário no Telegram. A média dos concorrentes, se
+        # houver, só aparece como referência — e, com proposal.sugerir_valor (default true,
+        # pedido do usuário 2026-12-05), a IA sugere valor/prazo pra ele copiar no reply.
+        # A sugestão NUNCA vira oferta: oferta/prazo continuam None até o reply.
         oferta, prazo_dias, origem = None, None, "manual"
+        if proposal_cfg.get("sugerir_valor", True) and full_description:
+            sugestao_manual = _sugestao_para_manual(
+                project, full_description, config, proposal_cfg, lowest_bid, media_prazo
+            )
     elif estrategia == "ia" and full_description:
         # A IA elabora valor/prazo pelo escopo de TODO projeto (pedido do usuário,
         # 2026-10-14 — envio automático com preço competitivo, sem esperar concorrentes).
@@ -384,6 +420,10 @@ def build_proposal(
     }
     if app:
         resultado["app_celular"] = True
+    if sugestao_manual:
+        oferta_sug, prazo_sug = sugestao_manual
+        resultado["sugestao_oferta"] = max(oferta_sug, minimo)
+        resultado["sugestao_prazo"] = prazo_sug
     if origem in ("ia", "ia_com_media") and oferta_sugerida_ia != oferta:
         # Guarda o valor bruto sugerido pela IA (antes do desconto competitivo) pra
         # notifier.py mostrar os dois lado a lado no Telegram — ajuda a validar/lapidar

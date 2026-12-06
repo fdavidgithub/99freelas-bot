@@ -10,7 +10,11 @@ data/applied_jobs.json — simular um projeto aqui NUNCA impede o bot real de
 candidatar-se a ele de verdade depois.
 
 Rode: python bot/dry_run.py
+Um projeto só: python bot/dry_run.py --url https://www.99freelas.com.br/project/<slug>-<id>
+  (mesmo caminho do link colado no Telegram — sem filtro —, simula uma vez e sai; não
+  grava em dry_run_seen.json)
 """
+import argparse
 import json
 import os
 import random
@@ -27,6 +31,7 @@ from bot.filter import is_match
 from bot.logger_setup import get_logger
 from bot.main import load_config
 from bot.sources.freelas99.auth import open_authenticated_page
+from bot.sources.freelas99.views import PROJECT_LINK_REGEX, project_url
 
 log = get_logger("dry_run")
 
@@ -85,7 +90,51 @@ def run_cycle(page, config: dict, seen: set) -> None:
     _save_seen(seen)
 
 
+def run_single(page, config: dict, url: str) -> bool:
+    """
+    Simula um projeto específico, como um link colado no Telegram
+    (Freelas99Source.process_manual_projects): sem is_match, prepara a proposta e preenche
+    o formulário sem clicar no envio final. Mostra a proposta montada no console.
+    """
+    match = PROJECT_LINK_REGEX.search(url)
+    if not match:
+        log.error("[DRY RUN] Link de projeto do 99Freelas inválido: %s", url)
+        return False
+    slug, project_id = match.group(1), match.group(2)
+    project = {
+        "id": project_id,
+        "title": "",  # preenchido por prepare_proposal a partir da página
+        "url": project_url(slug),
+        "category": "",
+        "budget": None,
+        "description": "",
+        "posted_minutes_ago": None,
+    }
+
+    proposal, reason = submitter.prepare_proposal(page, project, config)
+    if proposal is None:
+        log.info("[DRY RUN] FALHOU no preparo: '%s' — %s", project["url"], reason)
+        return False
+
+    log.info(
+        "[DRY RUN] Proposta montada pra '%s':\n  oferta: %s\n  prazo: %s dias\n  origem: %s\n  estilo: %s\n\n%s\n",
+        project.get("title") or project["url"],
+        proposal.get("oferta"),
+        proposal.get("prazo_dias"),
+        proposal.get("origem_valor"),
+        proposal.get("texto_variante"),
+        proposal.get("texto"),
+    )
+    success, detail = submitter.finalize_submission(page, project, proposal, dry_run=True)
+    log.info("[DRY RUN] %s: '%s' — %s", "OK" if success else "FALHOU", project.get("title") or project["url"], detail)
+    return success
+
+
 def main() -> None:
+    parser = argparse.ArgumentParser(description="Simula propostas sem nunca enviar de verdade.")
+    parser.add_argument("--url", help="simula só este projeto (link do 99Freelas) e sai")
+    args = parser.parse_args()
+
     load_dotenv()
     config = load_config()
     headless = os.environ.get("HEADLESS", "true").lower() == "true"
@@ -100,6 +149,13 @@ def main() -> None:
         if page is None:
             browser.close()
             sys.exit(1)
+
+        if args.url:
+            try:
+                ok = run_single(page, config, args.url)
+            finally:
+                browser.close()
+            sys.exit(0 if ok else 1)
 
         log.info("[DRY RUN] Simulação iniciada — NENHUMA proposta real será enviada. Ctrl+C pra parar.")
         notifier.notify_bot_status("started", simulated=True)

@@ -212,9 +212,12 @@ _PRICE_SYSTEM_PROMPT = (
 
 
 # Custo mensal pedido pelo cliente (pede_custos_mensais): R$ só passa na mesma frase de uma
-# unidade de recorrência/uso — o valor total do projeto continua sempre barrado.
+# unidade de recorrência/uso (mês, ano, por uso) — o valor total do projeto continua sempre barrado.
 _UNIDADE_CUSTO = re.compile(
     r"por m[eê]s|/\s*m[eê]s|mensa(?:l|is)|ao m[eê]s"
+    # Domínio é cobrado por ano — sem isso, "hospedagem R$ 20 por mês e domínio R$ 40 por
+    # ano" barrava a resposta inteira (visto 2026-12-05, 3 tentativas perdidas seguidas).
+    r"|por ano|/\s*ano|ao ano|anua(?:l|is)|anualmente"
     r"|por (?:cada )?(?:m[uú]sicas?|pedidos?|usos?|gera[cç](?:ão|ões)|usu[aá]rios?|acessos?|mil|minutos?|requisi[cç](?:ão|ões))",
     re.I,
 )
@@ -327,6 +330,76 @@ def _generate_with_anthropic(user_prompt: str, model: str, system_prompt: str = 
         return None
 
 
+# --- Limite de requisições do Gemini -------------------------------------------------
+# O plano gratuito do Gemini limita requisições por minuto (RPM) e por dia (RPD). Um ciclo
+# com vários projetos faz rajada (triagem + texto + até 3 tentativas por projeto), então
+# toda chamada passa por aqui antes: no máximo GEMINI_RPM chamadas em qualquer janela de
+# 60s (default 8, margem abaixo dos 10 RPM do Flash gratuito). Espera bloqueia a única
+# thread do bot — por isso o teto de 60s: nunca espera mais que uma janela.
+_GEMINI_JANELA_S = 60.0
+_gemini_chamadas: list[float] = []
+_gemini_cota_diaria_ate: float = 0.0  # time.monotonic() até quando não tentar (RPD estourado)
+
+
+def _gemini_rpm() -> int:
+    try:
+        return max(1, int(os.environ.get("GEMINI_RPM", "8")))
+    except ValueError:
+        return 8
+
+
+def _gemini_aguardar_vaga(agora=time.monotonic, dormir=time.sleep) -> None:
+    """Dorme o necessário pra a próxima chamada não passar de GEMINI_RPM por minuto."""
+    while True:
+        t = agora()
+        while _gemini_chamadas and t - _gemini_chamadas[0] >= _GEMINI_JANELA_S:
+            _gemini_chamadas.pop(0)
+        if len(_gemini_chamadas) < _gemini_rpm():
+            _gemini_chamadas.append(t)
+            return
+        espera = _GEMINI_JANELA_S - (t - _gemini_chamadas[0]) + 0.5
+        log.info("Gemini: limite de %d requisições/min — aguardando %.0fs.", _gemini_rpm(), espera)
+        dormir(espera)
+
+
+def _gemini_espera_429(erro: Exception) -> float | None:
+    """
+    Quanto esperar depois de um 429. O Gemini manda o tempo sugerido no erro
+    ("retryDelay': '37s'" ou "retry in 37.2s"); sem isso, uma janela inteira. None = cota
+    DIÁRIA estourada (esperar não adianta — só amanhã).
+    """
+    texto = str(erro)
+    if re.search(r"PerDay|per_day|per day", texto, re.I):
+        return None
+    m = re.search(r"retryDelay['\"]?\s*[:=]\s*['\"]?(\d+(?:\.\d+)?)s", texto) or re.search(
+        r"retry in (\d+(?:\.\d+)?)\s*s", texto, re.I
+    )
+    espera = float(m.group(1)) + 1 if m else _GEMINI_JANELA_S
+    return min(espera, _GEMINI_JANELA_S + 5)
+
+
+def _gemini_disponivel() -> bool:
+    if time.monotonic() < _gemini_cota_diaria_ate:
+        log.warning("Gemini: cota diária de requisições esgotada — sem IA até ela renovar.")
+        return False
+    return True
+
+
+def _gemini_marcar_cota_diaria(erro: Exception | None = None) -> None:
+    """
+    Cota DIÁRIA estourada: não chama o Gemini até ela renovar. O próprio erro traz quanto
+    falta (retryDelay — visto 2026-12-05: '26971s', renovação ~05:00 de Brasília, com só 20
+    requisições/dia no free tier do gemini-3.6-flash); sem isso, tenta de novo em 1h.
+    """
+    global _gemini_cota_diaria_ate
+    espera = 3600.0
+    m = erro and re.search(r"retryDelay['\"]?\s*[:=]\s*['\"]?(\d+(?:\.\d+)?)s", str(erro))
+    if m:
+        espera = min(float(m.group(1)) + 60, 26 * 3600)
+    _gemini_cota_diaria_ate = time.monotonic() + espera
+    log.warning("Gemini: sem IA pelas próximas %.1fh (cota diária).", espera / 3600)
+
+
 def _generate_with_gemini(user_prompt: str, model: str, system_prompt: str = _SYSTEM_PROMPT) -> str | None:
     api_key = os.environ.get("GEMINI_API_KEY")
     if not api_key:
@@ -339,13 +412,22 @@ def _generate_with_gemini(user_prompt: str, model: str, system_prompt: str = _SY
         log.warning("Biblioteca 'google-genai' não instalada (ver requirements.txt).")
         return None
 
+    if not _gemini_disponivel():
+        return None
     client = genai.Client(api_key=api_key)
     # 503 (modelo sobrecarregado) e 429 são transitórios e frequentes no Gemini — confirmado
     # em produção (2026-09-21) derrubando quase toda proposta; tenta de novo com backoff.
+    # 429 espera o tempo que o próprio Gemini pede (_gemini_espera_429), não o backoff curto.
     esperas = [0, 3, 8, 15]
+    espera_429 = None
     for tentativa, espera in enumerate(esperas, start=1):
-        if espera:
+        if espera_429 is not None:
+            log.info("Gemini: 429 — aguardando %.0fs antes de tentar de novo.", espera_429)
+            time.sleep(espera_429)
+            espera_429 = None
+        elif espera:
             time.sleep(espera)
+        _gemini_aguardar_vaga()
         try:
             response = client.models.generate_content(
                 model=model,
@@ -365,6 +447,12 @@ def _generate_with_gemini(user_prompt: str, model: str, system_prompt: str = _SY
             log.warning("Falha ao gerar proposta via Gemini (tentativa %d/%d): %s", tentativa, len(esperas), e)
             if not transitorio:
                 return None
+            if "429" in str(e) or "RESOURCE_EXHAUSTED" in str(e):
+                espera_429 = _gemini_espera_429(e)
+                if espera_429 is None:
+                    _gemini_marcar_cota_diaria(e)
+                    log.warning("Gemini: cota DIÁRIA de requisições esgotada — usando template fixo.")
+                    return None
     return None
 
 
@@ -880,7 +968,10 @@ def _describe_with_gemini(conteudo: bytes, mime: str, model: str) -> str | None:
 
     # O client precisa de uma referência viva durante a chamada: criado inline, ele é
     # coletado antes e a chamada falha com "client has been closed" (visto testando).
+    if not _gemini_disponivel():
+        return None
     client = genai.Client(api_key=api_key)
+    _gemini_aguardar_vaga()
     response = client.models.generate_content(
         model=model,
         contents=[genai_types.Part.from_bytes(data=conteudo, mime_type=mime), _DESCRIBE_PROMPT],

@@ -426,10 +426,18 @@ def approval_text(project: dict, proposal: dict) -> str:
         f"<b>Link:</b> {esc(project.get('url', ''))}\n"
     )
     if aguardando_valor(proposal):
-        valores = (
-            "💬 <b>Responda a esta mensagem com valor e prazo pra enviar</b> — "
-            "ex: <code>1200 10</code> (R$ 1.200,00, 10 dias)\n"
-        )
+        sug_oferta, sug_prazo = proposal.get("sugestao_oferta"), proposal.get("sugestao_prazo")
+        if sug_oferta and sug_prazo:
+            valores = (
+                f"💡 <b>Sugestão da IA:</b> R$ {format_currency_br(sug_oferta)} em {sug_prazo} dias\n"
+                "💬 <b>Responda a esta mensagem com valor e prazo pra enviar</b> — pra usar a "
+                f"sugestão: <code>{int(sug_oferta)} {sug_prazo}</code>\n"
+            )
+        else:
+            valores = (
+                "💬 <b>Responda a esta mensagem com valor e prazo pra enviar</b> — "
+                "ex: <code>1200 10</code> (R$ 1.200,00, 10 dias)\n"
+            )
     else:
         valores = f"<b>Oferta:</b> R$ {format_currency_br(proposal['oferta'])}\n<b>Prazo:</b> {proposal['prazo_dias']} dias\n"
     origem_line = _origem_line(proposal)

@@ -30,6 +30,7 @@ SITE = "Pedro Foradori\nDesenvolvedor Web e Mobile. Bradesco: Cartão de crédit
 CONFIG = {
     "proposal": {
         "ia_provider": "gemini", "ia_model": "x", "texto_modo": "ia", "valor_modo": "manual",
+        "sugerir_valor": False,  # testes do texto: a 1ª chamada à IA tem que ser a do texto
         "portfolio": {"url": "https://portfolio.exemplo/", "nomes_a_omitir": ["Bradesco", "Banco Pan"]},
     }
 }
@@ -210,3 +211,19 @@ def test_ia_fora_do_ar_nao_tenta_de_novo(monkeypatch):
     monkeypatch.setitem(ai_writer._PROVIDERS, "gemini", (fake_gemini, "x"))
     assert ai_writer.generate_proposal_text(project_99(), "Descrição", CONFIG, variante="consultivo") is None
     assert len(chamadas) == 1
+
+
+def test_custo_anual_do_dominio_passa_com_custos_pedidos():
+    # Caso real 2026-12-05: a IA citou o domínio "por ano" junto da hospedagem mensal.
+    texto = (
+        "Os custos recorrentes são a hospedagem, entre R$ 20,00 e R$ 60,00 por mês, "
+        "e a renovação do domínio fica em cerca de R$ 40 por ano."
+    )
+    assert ai_writer.check_text_safety(texto, custos_mensais=True) is None
+    texto2 = "Hospedagem na faixa de 20 R$ a 50 R$ por mês, e o domínio na faixa de 40 R$ anuais."
+    assert ai_writer.check_text_safety(texto2, custos_mensais=True) is None
+
+
+def test_valor_total_continua_barrado_mesmo_com_custo_anual():
+    texto = "O valor total é R$ 1.500, e o domínio custa R$ 40 por ano."
+    assert ai_writer.check_text_safety(texto, custos_mensais=True) is not None

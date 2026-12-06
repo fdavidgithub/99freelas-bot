@@ -399,7 +399,9 @@ def finalize_submission(page: Page, project: dict, proposal: dict, dry_run: bool
                 _set_highlight(page, False)
                 proposal["promovida"] = False
                 proposal["promocao_perdida"] = True
-                aviso_promocao = " — sem destaque: outro freelancer já promoveu"
+                # Motivo neutro: plano Gratuito tem 0 promoções/mês (MONTLY_PROMOTED_BIDS_FREE
+                # no JS do site) — "outro freelancer já promoveu" confundia (2026-12-05).
+                aviso_promocao = " — sem destaque: promoção indisponível (plano sem promoções ou outro freelancer já promoveu)"
         elif not _set_highlight(page, False):
             # Nunca promover (e gastar mais) sem o usuário ter escolhido.
             return _finish(

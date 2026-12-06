@@ -48,6 +48,10 @@ proposal:
   #   aprova e envia a proposta. Sem IA de preço e sem esperar a média dos concorrentes.
   # "automatico" = cálculo pelas opções abaixo (oferta_estrategia, aguardar_media, IA de preço).
   valor_modo: "manual"
+  # Só no modo manual: a IA sugere valor/prazo (mirando baixo; teto na média dos concorrentes)
+  # e a mensagem do Telegram mostra "💡 Sugestão da IA" com o texto pronto pra responder
+  # (ex: "480 5"). A sugestão nunca é enviada sozinha. 1 chamada extra à IA por projeto.
+  sugerir_valor: true
 
   # Envio automático, sem aprovação no Telegram — só projetos da varredura (link colado
   # continua pedindo aprovação). No Telegram só chega o resultado (✅ enviada / ⚠️ falha com

@@ -59,6 +59,11 @@ PROJECTS_LIST_URL = (
     "&categoria=web-mobile-e-software"
     "&sub-categorias=desenvolvimento-mobile+desenvolvimento-web"
     "+outra-web-mobile-e-software+ux-ui-e-web-design"
+    # Esconde os "Projetos exclusivos" (só Premium nas primeiras ~24h, ícone
+    # flat_project_exclusive.png no card). Parâmetro lido no projects-template.js do site
+    # (checkbox "projetos não exclusivos"); testado em 2026-12-05: sem ele, 10/10 cards
+    # eram exclusivos; com ele, nenhum.
+    "&projetos-nao-exclusivos=true"
 )
 # Todos os seletores de card abaixo foram validados contra o HTML real da listagem.
 PROJECT_CARD = "li.result-item"
