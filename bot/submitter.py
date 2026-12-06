@@ -1,4 +1,6 @@
+import os
 import re
+from datetime import datetime
 
 from playwright.sync_api import Error as PlaywrightError, Page, TimeoutError as PlaywrightTimeoutError
 
@@ -157,7 +159,41 @@ def _triagem(project: dict, full_description: str | None, config: dict) -> str |
     return None
 
 
-def _button_reappears(page: Page, timeout: int = 5000) -> bool:
+# Mesma espera do clique em "Enviar proposta" e da checagem de presença do botão: o pré-check
+# antes da IA com prazo menor (5s) descartava projeto cujo botão aparecia entre 5 e 8s.
+PROPOSAL_BUTTON_TIMEOUT_MS = 8000
+
+MOTIVO_FECHADO = "projeto foi fechado"
+MOTIVO_PREMIUM = "requer plano Freelancer Premium ativo pra propor nesse projeto"
+MOTIVO_BOTAO_AUSENTE = "botão 'Enviar proposta' não encontrado (projeto pode ter fechado)"
+
+DEBUG_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "freelas99_debug")
+DEBUG_MAX_ARQUIVOS = 20
+
+
+def motivo_sem_botao_retentavel(motivo: str) -> bool:
+    """Premium/botão ausente podem ser estado transitório da página; "fechado" é definitivo."""
+    return motivo in (MOTIVO_PREMIUM, MOTIVO_BOTAO_AUSENTE)
+
+
+def _salvar_html_debug(page: Page, project_id) -> None:
+    """HTML da página sem o botão em data/freelas99_debug/ (só os mais recentes), pra diagnóstico."""
+    try:
+        os.makedirs(DEBUG_DIR, exist_ok=True)
+        nome = f"{project_id or 'projeto'}-{datetime.now():%Y%m%d-%H%M%S}.html"
+        with open(os.path.join(DEBUG_DIR, nome), "w", encoding="utf-8") as f:
+            f.write(page.content())
+        antigos = sorted(
+            (n for n in os.listdir(DEBUG_DIR) if n.endswith(".html")),
+            key=lambda n: os.path.getmtime(os.path.join(DEBUG_DIR, n)),
+        )
+        for n in antigos[:-DEBUG_MAX_ARQUIVOS]:
+            os.remove(os.path.join(DEBUG_DIR, n))
+    except Exception as e:
+        log.info("Não consegui salvar o HTML de debug: %s", e)
+
+
+def _button_reappears(page: Page, timeout: int = PROPOSAL_BUTTON_TIMEOUT_MS) -> bool:
     """
     Dá mais alguns segundos de chance ao botão real (PROPOSAL_BUTTON) antes de aceitar sua
     ausência como definitiva, quando o clique em cima dele já expirou. Confirmado em
@@ -177,13 +213,14 @@ def _button_reappears(page: Page, timeout: int = 5000) -> bool:
         return False
 
 
-def _motivo_sem_botao(page: Page) -> str:
+def _motivo_sem_botao(page: Page, project_id=None) -> str:
     """Motivo de PROPOSAL_BUTTON ausente (fechado > Premium > genérico). Só presença, nunca clique."""
     if page.query_selector(sel.PROJECT_CLOSED_MARKER):
-        return "projeto foi fechado"
+        return MOTIVO_FECHADO
+    _salvar_html_debug(page, project_id)
     if page.query_selector(sel.PROPOSAL_PREMIUM_REQUIRED_MARKER):
-        return "requer plano Freelancer Premium ativo pra propor nesse projeto"
-    return "botão 'Enviar proposta' não encontrado (projeto pode ter fechado)"
+        return MOTIVO_PREMIUM
+    return MOTIVO_BOTAO_AUSENTE
 
 
 def is_logged_in(page: Page) -> bool:
@@ -264,7 +301,7 @@ def prepare_proposal(
         # Botão ANTES da IA (2026-12-06, projeto 803231): sem Premium/projeto fechado o botão não
         # existe e a cota gratuita do Gemini era gasta à toa na triagem. Só presença, nunca clique.
         if not _button_reappears(page):
-            return None, _motivo_sem_botao(page)
+            return None, _motivo_sem_botao(page, project.get("id"))
         motivo = _triagem(project, full_description, config)
         if motivo:
             return None, motivo
@@ -273,7 +310,7 @@ def prepare_proposal(
         # "Enviar proposta" navega pra uma página separada (/project/bid/...), não é
         # um formulário na mesma página — precisa esperar a navegação terminar.
         with page.expect_navigation(wait_until="networkidle", timeout=8000):
-            page.click(sel.PROPOSAL_BUTTON, timeout=8000)
+            page.click(sel.PROPOSAL_BUTTON, timeout=PROPOSAL_BUTTON_TIMEOUT_MS)
     except PlaywrightTimeoutError:
         # Confirmado em produção (2026-09-18, projeto 785336): o marcador de Premium
         # ("Ver plano") pode estar presente MESMO quando o botão real também está —
@@ -285,7 +322,7 @@ def prepare_proposal(
         # na página — checagem por presença, nunca clique, mesmo padrão de sempre.
         if _button_reappears(page):
             return None, "clique em 'Enviar proposta' expirou mas o botão ainda existe na página (tentar de novo)"
-        return None, _motivo_sem_botao(page)
+        return None, _motivo_sem_botao(page, project.get("id"))
 
     lowest_bid = _read_lowest_bid(page)
     # Só um freelancer por projeto pode promover — quando a vaga está livre, vale mais

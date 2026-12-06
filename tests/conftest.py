@@ -174,6 +174,7 @@ def _data_paths():
         (apinfo_client, "STATE_PATH", "apinfo_state.json"),
         (telegram_api, "_OFFSET_PATH", "telegram_offset.json"),
         (auth_99, "AUTH_STATE_PATH", "auth_state.json"),
+        (submitter, "DEBUG_DIR", "freelas99_debug"),
         (workana_client, "DATA_PATH", "workana_jobs.json"),
         (workana_client, "DEBUG_DIR", "workana_debug"),
         (auth_wk, "AUTH_STATE_PATH", "workana_auth_state.json"),

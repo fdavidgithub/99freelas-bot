@@ -186,3 +186,26 @@ def test_com_botao_chama_a_ia_uma_vez_e_loga(ia, caplog):
         _, motivo = submitter.prepare_proposal(FakePage(DESC), project_99(), ATIVA, check_exclude=True)
     assert motivo.startswith(submitter.BAIXA_AUTONOMIA) and ia["chamadas"] == 1
     assert any("autonomia 20% — plataforma grande" in r.getMessage() for r in caplog.records)
+
+
+def test_pre_check_do_botao_usa_a_mesma_espera_do_clique(ia):
+    esperas = []
+
+    class Page(FakePage):
+        def wait_for_selector(self, selector, **k):
+            esperas.append(k.get("timeout"))
+            return super().wait_for_selector(selector, **k)
+
+    submitter.prepare_proposal(Page(DESC, ()), project_99(), ATIVA, check_exclude=True)
+    assert esperas == [submitter.PROPOSAL_BUTTON_TIMEOUT_MS] == [8000]
+
+
+def test_sem_botao_salva_html_e_guarda_so_os_20_mais_recentes(ia, tmp_path):
+    class Page(FakePage):
+        def content(self):
+            return "<html>sem botão</html>"
+
+    for _ in range(23):
+        submitter.prepare_proposal(Page(DESC, ()), project_99(), ATIVA, check_exclude=True)
+    arquivos = list((tmp_path / "freelas99_debug").glob("*.html"))
+    assert 1 <= len(arquivos) <= submitter.DEBUG_MAX_ARQUIVOS

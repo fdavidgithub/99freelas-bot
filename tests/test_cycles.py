@@ -331,3 +331,53 @@ def test_job_id_for(api):
     assert len(longo.encode()) <= 50
     assert ":" not in longo
     assert longo.startswith("gh-") and longo.endswith("#123456")
+
+
+# --- 99Freelas: sem botão de propor é retentável (projeto 803231, 2026-12-06) ----------------
+
+
+def _sem_botao(motivo):
+    return lambda project: (None, motivo)
+
+
+def test_sem_botao_vira_retentavel_sem_avisar(api, telegram, site):
+    site["projects"] = [project_99()]
+    site["prepare"] = _sem_botao(submitter.MOTIVO_PREMIUM)
+    api.run_cycle({"proposal": {}})
+    rec = storage.get_application(PID)
+    assert rec["status"] == "retry_no_button" and rec["tentativas"] == 1 and rec["primeira_tentativa"]
+    assert not any("Falha ao enviar proposta" in p["text"] for p in telegram.of("sendMessage"))
+    assert storage.proposals_sent_today() == 0
+
+
+def test_sem_botao_e_reavaliado_e_a_terceira_falha_e_definitiva(api, telegram, site):
+    site["projects"] = [project_99()]
+    site["prepare"] = _sem_botao(submitter.MOTIVO_BOTAO_AUSENTE)
+    api.run_cycle({"proposal": {}})
+    api.run_cycle({"proposal": {}})
+    assert storage.get_application(PID)["tentativas"] == 2
+    assert storage.get_application(PID)["status"] == "retry_no_button"
+    api.run_cycle({"proposal": {}})
+    assert [c[0] for c in site["prepare_calls"]] == [PID] * 3
+    assert storage.get_application(PID)["status"] == "failed"
+    assert "Falha ao enviar proposta" in telegram.last("sendMessage")["text"]
+    api.run_cycle({"proposal": {}})  # definitivo: não reavalia mais
+    assert len(site["prepare_calls"]) == 3
+
+
+def test_sem_botao_que_se_resolve_segue_o_fluxo_normal(api, telegram, site):
+    site["projects"] = [project_99()]
+    site["prepare"] = _sem_botao(submitter.MOTIVO_PREMIUM)
+    api.run_cycle({"proposal": {}})
+    site["prepare"] = lambda project: (proposal_99(), "ok")
+    api.run_cycle({"proposal": {}})
+    assert storage.get_application(PID)["status"] == "pending_approval"
+    assert approvals.get_pending(PID) is not None
+
+
+def test_fechado_e_failed_direto(api, telegram, site):
+    site["projects"] = [project_99()]
+    site["prepare"] = _sem_botao(submitter.MOTIVO_FECHADO)
+    api.run_cycle({"proposal": {}})
+    assert storage.get_application(PID)["status"] == "failed"
+    assert "Falha ao enviar proposta" in telegram.last("sendMessage")["text"]

@@ -23,6 +23,9 @@ from bot.utils import format_currency_br, parse_currency
 
 log = get_logger(__name__)
 
+RETRY_NO_BUTTON = "retry_no_button"
+MAX_TENTATIVAS_SEM_BOTAO = 3
+
 
 # --- Campos editáveis na aprovação ------------------------------------------------------
 
@@ -227,7 +230,9 @@ class Freelas99Source(JobSource):
         if aguardar_media:
             self._recheck_awaiting_average(config)
 
-        new_projects = [p for p in projects if not already_applied(p["id"])]
+        # "retry_no_button": sem botão de propor na tentativa anterior (pode ser página
+        # transitória) — reavalia quando o projeto reaparece na listagem.
+        new_projects = [p for p in projects if self._precisa_avaliar(p["id"])]
         log.info("%d projetos novos (de %d na página) ainda não avaliados.", len(new_projects), len(projects))
         if new_projects:
             self.notify(f"🔎 Ciclo: {len(new_projects)} projeto(s) novo(s) de {len(projects)} na página")
@@ -275,6 +280,9 @@ class Freelas99Source(JobSource):
                     extra={"project": project, "aguardando_desde": datetime.utcnow().isoformat()},
                 )
                 continue
+            if proposal is None and submitter.motivo_sem_botao_retentavel(reason):
+                if self._adiar_sem_botao(project, reason):
+                    continue
             if proposal is None:
                 log.info("Não foi possível preparar proposta: '%s' — %s", project["title"], reason)
                 register_application(project["id"], project["title"], status="failed", detail=reason)
@@ -299,6 +307,34 @@ class Freelas99Source(JobSource):
 
             # delay curto entre preparos dentro do mesmo ciclo, pra não parecer um robô disparando em rajada
             self._pause(_pausa_entre_preparos(proposal, 5, 15), config)
+
+    @staticmethod
+    def _precisa_avaliar(project_id: str) -> bool:
+        rec = storage.get_application(project_id)
+        return rec is None or rec.get("status") == RETRY_NO_BUTTON
+
+    @staticmethod
+    def _adiar_sem_botao(project: dict, reason: str) -> bool:
+        """
+        Sem botão de propor na varredura (Premium/botão ausente; "fechado" é definitivo): grava
+        "retry_no_button" com contador e deixa a varredura reavaliar nos próximos ciclos (caso
+        real 803231: 13 min depois o botão estava lá). True = adiado (só log); False = esgotou
+        as tentativas, quem chama grava "failed" e avisa.
+        """
+        rec = storage.get_application(project["id"]) or {}
+        tentativas = (rec.get("tentativas") or 0) + 1 if rec.get("status") == RETRY_NO_BUTTON else 1
+        if tentativas >= MAX_TENTATIVAS_SEM_BOTAO:
+            return False
+        primeira = rec.get("primeira_tentativa") if rec.get("status") == RETRY_NO_BUTTON else None
+        register_application(
+            project["id"], project["title"], status=RETRY_NO_BUTTON, detail=reason,
+            extra={"tentativas": tentativas, "primeira_tentativa": primeira or datetime.utcnow().isoformat()},
+        )
+        log.info(
+            "Sem botão de propor em '%s' (%s) — tentativa %d/%d, reavalia no próximo ciclo.",
+            project["title"], reason, tentativas, MAX_TENTATIVAS_SEM_BOTAO,
+        )
+        return True
 
     def _queue(self, project: dict, proposal: dict, detail: str) -> None:
         self.queue_for_approval(project, proposal)
