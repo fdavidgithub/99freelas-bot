@@ -21,6 +21,12 @@ from bot.logger_setup import get_logger
 log = get_logger(__name__)
 
 
+def resolve_attachment_path(path: str | None) -> str | None:
+    if not path:
+        return None
+    return path if os.path.isabs(path) else os.path.join(os.path.dirname(os.path.dirname(__file__)), path)
+
+
 _LINK_REGEX = re.compile(r"\[([^\]]+)\]\((https?://[^)\s]+)\)")
 
 

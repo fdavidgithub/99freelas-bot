@@ -16,6 +16,8 @@ from bot.sources.base import Callback, CallbackRoute, JobSource
 
 log = get_logger(__name__)
 
+_REMOVED_SOURCE = "Essa fonte foi removida do bot — o item ficou só no histórico."
+
 _JA_DECIDIDA = "Essa proposta já foi decidida (ou não existe mais) — edição ignorada."
 
 
@@ -85,6 +87,10 @@ class TelegramDispatcher:
 
     def _on_decision(self, cb: Callback, approve: bool) -> None:
         (project_id,) = cb.args
+        entry = approvals.get_pending(project_id)
+        if entry is not None and registry.source_of(entry["project"]) is None:
+            cb.answer(_REMOVED_SOURCE)
+            return
         # Grava a decisão ANTES de qualquer outra coisa — é isso que dá segurança contra
         # crash entre o clique do usuário e o envio real (ver approvals.record_decision).
         known = approvals.record_decision(project_id, "approved" if approve else "rejected")
@@ -117,6 +123,9 @@ class TelegramDispatcher:
             return
 
         source = registry.source_of(entry["project"])
+        if source is None:
+            cb.answer(_REMOVED_SOURCE)
+            return
         field = source.field(code)
         if field is None:
             cb.answer()
@@ -163,6 +172,8 @@ class TelegramDispatcher:
             return
 
         source = registry.source_of(entry["project"])
+        if source is None:
+            return
         field = source.field(code)
         if field is None:
             return
@@ -205,7 +216,11 @@ class TelegramDispatcher:
             if entry is not None and entry["decision"] == "approved":
                 cb.answer("Esse projeto já está sendo enviado.")
                 return
-            result = registry.source_for_id(project_id).retry_preparation(cb)
+            source = registry.source_for_id(project_id)
+            if source is None:
+                cb.answer("Nada pra tentar de novo — não há envio pendente desse item.")
+                return
+            result = source.retry_preparation(cb)
             if result is None:
                 return
             ack, label = result
