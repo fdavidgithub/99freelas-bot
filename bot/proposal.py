@@ -42,14 +42,22 @@ _APP_FORTE = re.compile(
 )
 _APP = re.compile(r"\b(?:app|apps|aplicativos?)\b")
 _CELULAR = re.compile(r"\b(?:celular(?:es)?|smartphones?|mobile|instalar|notificaç(?:ão|ões) push|push)\b")
+# "Apps Script"/"AppSheet" não são app de celular; página/site/HTML responsivo no celular também não.
+_APP_FALSO = re.compile(r"\b(?:google apps?|apps? script|appsheet)\b")
+_PAGINA_WEB = re.compile(
+    r"\b(?:responsiv[oa]s?|responsividade|html|css|google sites"
+    r"|(?:site|p[áa]gina|landing|formul[áa]rio)\b[^.\n]{0,40}\b(?:no|em|pelo|para) (?:o )?(?:celular|mobile))"
+)
 _APP_WEB = re.compile(r"\b(?:(?:app|aplicativo|aplicação) web|web ?app|pwa|sistema web)\b")
 
 
 def app_de_celular(texto: str) -> bool:
     """Projeto é claramente app pra instalar no celular (iOS/Android)? Site/sistema web não conta."""
-    texto = (texto or "").lower()
+    texto = _APP_FALSO.sub(" ", (texto or "").lower())
     if _APP_FORTE.search(texto):
         return True
+    if _PAGINA_WEB.search(texto):
+        return False  # ajuste/responsividade de página no celular, sem sinal forte de app nativo
     return bool(_APP.search(texto) and _CELULAR.search(texto) and not _APP_WEB.search(texto))
 
 

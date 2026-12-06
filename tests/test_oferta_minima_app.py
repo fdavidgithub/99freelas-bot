@@ -35,9 +35,28 @@ def test_reconhece_app_de_celular(texto):
     "Aplicativo web (PWA) para controle de estoque, acessado pelo celular",
     "Integração com o app do WhatsApp no meu site",
     "Landing page responsiva",
+    "deixar meu site responsivo no celular",
+    "Preciso ajustar o script no Apps Script para funcionar no celular",
+    "Integrar planilha com AppSheet e acessar pelo celular",
 ])
 def test_site_e_sistema_web_nao_contam(texto):
     assert not proposal_mod.app_de_celular(texto)
+
+
+def test_projeto_803231_responsividade_google_sites_nao_e_app():
+    texto = (
+        "Ajuste de responsividade (HTML) para celular em página do Google Sites\n"
+        "Preciso de um freelancer para ajustar a parte visual/responsiva de um código HTML já pronto, "
+        "para que ele funcione e apareça bem no celular dentro de um site no Google Sites. "
+        "O sistema já está funcionando com Google Sites, Planilha Google e Código.gs (Google Apps Script), "
+        "e toda a lógica do backend e das funções já existe. Ajustar o HTML/CSS para boa visualização "
+        "e usabilidade em celulares. Manter a comunicação com o Código.gs intacta."
+    )
+    assert not proposal_mod.app_de_celular(texto)
+
+
+def test_app_de_despertador_android_continua_app():
+    assert proposal_mod.app_de_celular("app de despertador para Android")
 
 
 @pytest.fixture
