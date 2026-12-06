@@ -40,8 +40,12 @@ tenta candidatar sozinho e pergunta no Telegram o que não souber.
    mas o repositório usa `tests/` plano com `conftest.py` central (isolamento de `data/` e
    Telegram falso). Mantenha a estrutura plana atual; a etapa de documentação ajusta o
    `testing.md` ao que existe.
-9. **`.env.example`**: o OpenCode não tem permissão em `*.env.*` (`opencode.json`). Não tente
-   editar; fica para a etapa de documentação.
+9. **`.env` / `.env.example`**: nunca leia nem edite `.env` (skill `git`); `.env.example` fica
+   para a etapa de documentação. As variáveis novas (`SALARY_EXPECTATION_CLT`,
+   `SALARY_EXPECTATION_PJ`, spec RF13) entram só no código e nos testes.
+10. **Executor**: Codex com o modelo padrão configurado (`gpt-6.1-terra`), no lugar do
+    OpenCode (sem limite no momento) — decisão do usuário. Plano aprovado em 2026-12-06,
+    já com a pretensão salarial (Tarefa 7b).
 
 ## Linha de base dos testes (antes de qualquer mudança)
 
@@ -51,7 +55,7 @@ tenta candidatar sozinho e pergunta no Telegram o que não souber.
 - A maior parte desses testes é das fontes removidas e sai junto com elas (plano, Tarefa 1).
   A referência para a nova suíte é: **zero falhas**.
 
-## Para o executor
+## Para o executor (Codex)
 
 - Worktree: `/home/fdavid/orca/workspaces/linkedinJob-bot/develop`
 - Branch: `fdavidgithub/develop` (já checada; decisão do usuário — não crie outra).

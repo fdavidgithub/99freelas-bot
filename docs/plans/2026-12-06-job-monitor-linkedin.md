@@ -8,6 +8,8 @@ Regras gerais para todas as tarefas:
 - **TDD**: escreva o teste, veja falhar, implemente, veja passar. Testes em `tests/`
   (estrutura plana atual do repositório: `tests/test_<assunto>.py`), sem rede, sem Playwright
   real, sem credenciais — use o fake do Telegram e o isolamento de `data/` do `tests/conftest.py`.
+- Executor: Codex (decisão do usuário; o OpenCode está sem limite). Onde este plano diz
+  "OpenCode", leia "executor".
 - Comando de teste: `/home/fdavid/python_environments/linkedinJob-bot/bin/python -m pytest`
   (o venv já tem `python-jobspy==1.5.0` instalado).
 - Código **novo** em inglês (nomes, comentários, docstrings, logs, mensagens de exceção). Textos
@@ -355,6 +357,26 @@ Em `bot/sources/base.py`:
      reply → `ready` → tick candidata, 3 rodadas → manual, `already_delivered` impede reenvio,
      retry após falha.
 
+## Tarefa 7b — Pretensão salarial CLT/PJ (spec RF13)
+
+1. `bot/profile.py`: `parse_money(raw) -> float | None` e `salary_expectations(env=os.environ)`
+   lendo `SALARY_EXPECTATION_CLT` / `SALARY_EXPECTATION_PJ`; `format_brl(value) -> "R$ 15.000,00"`.
+   `LinkedInSource.start` loga warning (sem o valor) se alguma estiver inválida.
+2. `apply_form.py`: regra `salary_expectation` em `FIELD_RULES`; `contract_regime(job,
+   label) -> "clt" | "pj" | None` (ordem: rótulo, depois vaga); no `plan`, recebe `job` e
+   `salaries` e resolve conforme RF13 (texto livre ambíguo → os dois valores; numérico/select
+   ambíguo ou valor ausente → pergunta). `plan` passa a receber `job` (ajuste as chamadas).
+3. `ai_writer.evaluate_job`: inclui a pretensão (quando houver) no prompt do usuário, fora do
+   bloco `<job_posting>`.
+4. `views.approval_text`: linha "Sua pretensão (CLT|PJ): R$ ..." quando a vaga tem salário e há
+   pretensão do regime correspondente (sem regime claro, mostra as duas informadas).
+5. `tests/conftest.py`: incluir `"SALARY_"` nos prefixos de variáveis apagadas no fixture
+   `isolated`.
+6. Testes `tests/test_salary_expectation.py`: parse (formatos BR, vazio, inválido), regime
+   pelo rótulo e pela vaga, texto ambíguo com os dois valores, numérico ambíguo vira
+   pergunta, select com faixas, valor ausente vira pergunta, linha da aprovação, prompt da
+   avaliação contém a pretensão e ela nunca aparece no `.docx`.
+
 ## Tarefa 8 — dry_run genérico (`bot/dry_run.py`)
 
 - `argparse`: `--once` (um ciclo e sai), `--no-resume`.
@@ -395,8 +417,9 @@ Em `bot/sources/base.py`:
 
 ## Fora das tarefas do executor (feito por outras etapas)
 
-- `.env.example` (o OpenCode não tem acesso a `*.env.*`): etapa de documentação (Haiku) remove
-  variáveis do 99Freelas/APinfo/Workana/GitHub e documenta as que ficam.
+- `.env.example`: etapa de documentação (Haiku) remove variáveis do 99Freelas/APinfo/
+  Workana/GitHub, documenta as que ficam e acrescenta `SALARY_EXPECTATION_CLT` e
+  `SALARY_EXPECTATION_PJ` (RF13).
 - `README.md`, `CLAUDE.md`, `deploy/README.md`, `docs/guidelines/*` e
   `docs/application/version.md`: etapa de documentação (Haiku).
 - Relatório técnico final (handoff §21): orquestrador.

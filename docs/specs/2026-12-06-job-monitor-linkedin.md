@@ -24,7 +24,8 @@ Transformar o `99freelas-bot` num monitor de vagas de emprego (`job-monitor-bot`
 | D3 | Vaga **não Easy Apply**, depois de aprovada: o bot tenta se candidatar sozinho no formulário externo da empresa; **o que não souber, pergunta pelo Telegram** e tenta de novo com a resposta. |
 | D4 | Fonte de verdade do perfil: **export de dados do LinkedIn** ("Obter uma cópia dos seus dados": pasta ou `.zip` com `Profile.csv`, `Positions.csv`, `Skills.csv`...) + URL do perfil parametrizada. |
 | D5 | Trabalhar direto na branch atual `fdavidgithub/develop` (worktree do Orca). |
-| D6 | Orquestração pela tabela "Distribuição de Papéis entre Modelos" do `AGENTS.md` (skill `orca-pipeline`). |
+| D6 | Orquestração pela tabela "Distribuição de Papéis entre Modelos" do `AGENTS.md` (skill `orca-pipeline`). Executor: **Codex** (modelo padrão configurado, `gpt-6.1-terra`) no lugar do OpenCode, que está sem limite (decisão do usuário, 2026-12-06). |
+| D7 | **Pretensão salarial CLT e PJ parametrizada no `.env`** (`SALARY_EXPECTATION_CLT`, `SALARY_EXPECTATION_PJ`) — pergunta frequente nos formulários. Ver RF13. |
 
 ## 3. Fora de escopo
 
@@ -205,6 +206,26 @@ mantido para recursos futuros. Nenhuma credencial no código.
 ### RF12 — Observabilidade
 Log por busca: termos, local, resultados, inválidos, inéditas, duplicadas, filtradas, nota
 baixa, enviadas pro Telegram, erros, duração. Sem credenciais/cookies nos logs.
+
+### RF13 — Pretensão salarial (CLT e PJ)
+- `.env`: `SALARY_EXPECTATION_CLT` e `SALARY_EXPECTATION_PJ` — valor **mensal bruto em R$**,
+  só número (aceita `15000`, `15.000`, `15000,00`). Ausente/vazio = não informado. Inválido →
+  warning na inicialização da fonte e tratado como não informado.
+- `bot/profile.py` expõe `salary_expectations() -> {"clt": float|None, "pj": float|None}`
+  (lido do ambiente a cada chamada; nunca gravado em `data/` nem em log).
+- Formulário externo (RF9): campo cujo rótulo fala de pretensão/expectativa salarial
+  ("pretensão salarial", "expectativa salarial", "remuneração pretendida", "salário desejado",
+  "salary expectation", "desired salary", "expected salary", "compensation expectation"):
+  1. rótulo cita PJ/"pessoa jurídica"/"contractor" → PJ; cita CLT/"carteira" → CLT;
+  2. senão, a vaga indica o regime (`employment_type`/título/descrição: "PJ", "pessoa
+     jurídica", "contractor", "contract" → PJ; "CLT", "efetivo", "carteira assinada" → CLT);
+  3. senão, campo de texto livre → `"CLT: R$ 15.000,00 / PJ: R$ 20.000,00"` (só os informados);
+     campo numérico ou select → pergunta no Telegram.
+  Campo numérico recebe só dígitos (`15000`); texto recebe `R$ 15.000,00`; select usa a opção
+  cuja faixa contém o valor, senão pergunta. Valor do regime escolhido ausente → pergunta.
+- Mensagem de aprovação: se a vaga informar salário e houver pretensão do mesmo regime,
+  mostra "Sua pretensão (CLT|PJ): R$ ..." ao lado; a pretensão também vai no prompt de
+  `evaluate_job` (critério remuneração), nunca no currículo.
 
 ## 6. Requisitos não funcionais
 - Python do container (imagem Playwright `v1.47.0-jammy`) e do venv local (3.12) compatíveis
