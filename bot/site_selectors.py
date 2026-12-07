@@ -54,10 +54,12 @@ LOGIN_SUCCESS_MARKER = "a[href^='/user/']"
 # URL do filtro salvo "dev" do usuário: categoria Web, Mobile e Software, com as
 # subcategorias desenvolvimento mobile, desenvolvimento web, outra (web/mobile/software)
 # e UX/UI e web design. Ajustada manualmente pelo usuário — não é um chute.
+# 2026-12-07 (pedido do usuário): somou "desenvolvimento-desktop" (slug confirmado no HTML
+# da página de categoria) porque o projeto 803055 (leitura de PDFs/extratos) não aparecia.
 PROJECTS_LIST_URL = (
     "https://www.99freelas.com.br/projects?order=mais-recentes"
     "&categoria=web-mobile-e-software"
-    "&sub-categorias=desenvolvimento-mobile+desenvolvimento-web"
+    "&sub-categorias=desenvolvimento-mobile+desenvolvimento-web+desenvolvimento-desktop"
     "+outra-web-mobile-e-software+ux-ui-e-web-design"
     # Esconde os "Projetos exclusivos" (só Premium nas primeiras ~24h, ícone
     # flat_project_exclusive.png no card). Parâmetro lido no projects-template.js do site
