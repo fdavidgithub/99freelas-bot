@@ -16,11 +16,11 @@ Você **pode alterar o funcionamento do bot** quando isso aumentar o lucro esper
 
 - **Opus = só orquestrador.** Decide, delega, junta os resultados e reporta ao usuário. Não analisa log e não implementa código.
 - **Haiku = monitor de log.** É chamado quando o monitor dispara (e para leituras ou levantamentos de dados). Só leitura: nunca edita, nunca reinicia o bot. Responde com `STATUS: OK | PROBLEMA` e `CORRECAO_DE_CODIGO: sim/não`, com arquivo:linha.
-- **Sonnet = correções e funcionalidades.** Só é chamado quando o Haiku aponta correção de código ou quando o Opus decide uma mudança. Trabalha numa **worktree isolada** (`isolation: "worktree"`), porque o hot reload aplicaria código pela metade no bot rodando. Tem que deixar a suíte de testes passando e commitar lá. O Opus só junta à branch `fdavidgithub/test/99freelas` depois de rodar o pytest de novo aqui.
+- **Sonnet = correções e funcionalidades.** Só é chamado quando o Haiku aponta correção de código ou quando o Opus decide uma mudança. Trabalha numa **worktree isolada** (`isolation: "worktree"`), porque o hot reload aplicaria código pela metade no bot rodando. Tem que deixar a suíte de testes passando e commitar lá. O Opus só junta à branch `fdavidgithub/test/99freelas` depois de rodar o pytest de novo aqui; depois faz `git push` (autorizado pelo usuário em 2026-12-07) e `git pull` no Pi, e confere no log do Pi o hot reload.
 
 ## Ambiente
 
-- **Onde o bot roda (desde 2026-12-07): Raspberry Pi 3B** (hostname `99freelas`, Raspberry Pi OS Lite 64 bits Bookworm, 1 GB de RAM), em `~/99freelas-bot`, venv `~/venv-99freelas`, Python 3.11, branch `fdavidgithub/test/99freelas` do GitHub (`origin`). Atualizar o Pi = `git pull` lá; `.env`, `config.yaml` e `data/` do Pi ficam fora do git (mudar lá direto). O PC é só desenvolvimento: **não rodar o `main.py` no PC** enquanto o Pi estiver no ar (mesmo bot do Telegram). A seção "Ao (re)iniciar a sessão" abaixo vale para o Pi; enquanto o PC não tiver SSH para o Pi, o monitoramento do log do Pi depende do usuário colar o log ou de dar esse acesso.
+- **Onde o bot roda (desde 2026-12-07): Raspberry Pi 3B** (hostname `99freelas`, Raspberry Pi OS Lite 64 bits Bookworm, 1 GB de RAM), em `~/99freelas-bot`, venv `~/venv-99freelas`, Python 3.11, branch `fdavidgithub/test/99freelas` do GitHub (`origin`). Atualizar o Pi = `git pull` lá; `.env`, `config.yaml` e `data/` do Pi ficam fora do git (mudar lá direto). O PC é só desenvolvimento: **não rodar o `main.py` no PC** enquanto o Pi estiver no ar (mesmo bot do Telegram). Acesso do PC: `ssh 99freelas` (chave já configurada, sem senha; use `-o BatchMode=yes`). O agente pode ler o log, editar o `config.yaml` do Pi (com backup antes, validando o YAML) e fazer `git pull` lá — autorizado pelo usuário em 2026-12-07.
 - Pi 3 = memória no limite: atenção a tempo esgotado na checagem do botão (8 s) e a queda por falta de memória (processo some sem aviso no Telegram).
 - Worktree de desenvolvimento no PC: `/home/fdavid/orca/workspaces/99freelas-bot/test-99freelas`, branch `fdavidgithub/test/99freelas`.
 - Python/venv: `/home/fdavid/python_environments/99frelas-bot/bin/python` (vem do `.envrc`; não há `venv/` no repositório).
@@ -30,19 +30,21 @@ Você **pode alterar o funcionamento do bot** quando isso aumentar o lucro esper
 
 ## Ao (re)iniciar a sessão
 
-1. Veja se o bot está rodando: `pgrep -af "python bot/main.py"`.
-2. Se não estiver, inicie em segundo plano a partir da worktree:
-   `cd /home/fdavid/orca/workspaces/99freelas-bot/test-99freelas && nohup /home/fdavid/python_environments/99frelas-bot/bin/python bot/main.py >> logs/main.out 2>&1 &`
-   Antes, confirme com o usuário que o bot da VPS Oracle **não** está no ar (os dois usam o mesmo bot do Telegram e disputam os cliques). Se ele já disse nesta sessão que o local é o que vale, siga.
-3. Arme o monitor (ferramenta Monitor, `timeout_ms` 1800000, rearmar a cada expiração):
+1. Veja se o bot está rodando no Pi: `ssh -o BatchMode=yes 99freelas 'pgrep -af "bot/main.py"'`.
+2. Se não estiver, inicie no Pi em segundo plano:
+   `ssh 99freelas 'cd ~/99freelas-bot && nohup ~/venv-99freelas/bin/python bot/main.py >> logs/main.out 2>&1 &'`
+   Nunca rode o `main.py` no PC nem na VPS Oracle ao mesmo tempo (mesmo bot do Telegram).
+3. Arme o monitor (ferramenta Monitor, `timeout_ms` 1800000, rearmar a cada expiração), via SSH:
    ```bash
-   cd /home/fdavid/orca/workspaces/99freelas-bot/test-99freelas
-   ( tail -n0 -F logs/bot.log logs/main.out 2>/dev/null | grep -E --line-buffered "WARNING|ERROR|CRITICAL|Traceback|Exception|Killed|[1-9][0-9]* projetos? novos|BAIXA_AUTONOMIA|FORA_DA_AREA|ANUNCIO|Triagem '|[Ee]nviad|preparar proposta|[Ii]gnorad|EXCLUIDO|Aguardando aprovação" ) &
+   ssh -o BatchMode=yes -o ServerAliveInterval=30 99freelas 'cd ~/99freelas-bot
+   ( tail -n0 -F logs/bot.log logs/main.out 2>/dev/null | grep -E --line-buffered "WARNING|ERROR|CRITICAL|Traceback|Exception|Killed|[1-9][0-9]* projetos? novos|BAIXA_AUTONOMIA|FORA_DA_AREA|ANUNCIO|Triagem |[Ee]nviad|preparar proposta|[Ii]gnorad|EXCLUIDO|Aguardando aprovação|Hot reload" ) &
    while true; do
-     if ! pgrep -f "python bot/main.py" >/dev/null; then echo "BOT_PARADO: processo python bot/main.py não está mais rodando"; sleep 300; fi
-     sleep 10
-   done
+     if ! pgrep -f "^python bot/main.py|venv-99freelas/bin/python bot/main.py" >/dev/null; then echo "BOT_PARADO: main.py não está rodando no Pi"; sleep 300; fi
+     free -m | awk "/Mem:/ { if (\$7 < 120) print \"MEMORIA_BAIXA no Pi: \" \$7 \" MB disponíveis\" }"
+     sleep 30
+   done' || echo "SSH_CAIU: conexão com o Pi perdida"
    ```
+   Cuidado: `pgrep -f "python bot/main.py"` rodado no PC casa com a própria linha de comando do shell — nunca usar o resultado dele para `kill`.
    O reset isolado de `getUpdates` ("Connection reset by peer") é ruído conhecido: o offset só avança depois de sucesso, então nenhum clique se perde (triado em 2026-12-06). Desde 2026-12-06 o `getUpdates` refaz a chamada 2 vezes antes de logar, então cada WARNING dele já significa 3 falhas seguidas e o monitor avisa todos.
 4. Peça ao Haiku uma triagem do log desde o último início (o que aconteceu enquanto a máquina estava desligada ou o bot parado).
 5. Em cada evento do monitor: Haiku faz a triagem → se `CORRECAO_DE_CODIGO: sim`, o Sonnet corrige (worktree isolada + testes) → o Opus junta e informa o usuário. Problemas transitórios (rede, 503 da IA) ou que dependem do usuário (reimportar cookies) só viram aviso curto.
@@ -63,7 +65,7 @@ Você **pode alterar o funcionamento do bot** quando isso aumentar o lucro esper
 
 - Não contornar CAPTCHA/Cloudflare Turnstile (stealth, resolvedores etc.).
 - Não ligar envio automático nem gastar conexões sem aval do usuário.
-- Não commitar `.env`, `config.yaml`, `data/` nem cookies. Não fazer push nem deploy sem pedido.
+- Não commitar `.env`, `config.yaml`, `data/` nem cookies. Push só da branch `fdavidgithub/test/99freelas` depois de testes passando (autorizado); nada de push na `master` nem deploy na VPS sem pedido.
 - Não rodar o bot local e o da VPS ao mesmo tempo.
 - Não mentir para clientes nas propostas e mensagens (prazo, experiência, escopo).
 - Mudanças visíveis ao usuário (snapshots do Telegram) só intencionais; nunca regravar snapshot para "consertar" refactor.
