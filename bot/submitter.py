@@ -40,6 +40,7 @@ ANUNCIO_DE_FREELANCER = "parece anúncio de freelancer, não pedido de cliente"
 FORA_DA_AREA = "fora da área (não envolve programação)"
 # Idem: a IA estima que um agente de código não entrega sozinho (triagem_autonomia no config —
 # conexão só vale a pena no que dá pra entregar com pouca interação humana).
+RECUSADO_PELA_IA = "a IA recusou analisar o projeto por filtro de conteúdo"
 BAIXA_AUTONOMIA = "baixa chance de entrega autônoma por agente de IA"
 AUTONOMIA_MINIMO_PADRAO = 60
 
@@ -113,7 +114,7 @@ def _read_client_first_name(page: Page) -> str | None:
 
 def _triagem(project: dict, full_description: str | None, config: dict) -> str | None:
     """
-    Motivo completo pra ignorar o projeto (ANUNCIO_DE_FREELANCER / FORA_DA_AREA / BAIXA_AUTONOMIA), ou None.
+    Motivo completo pra ignorar o projeto (ANUNCIO_DE_FREELANCER / FORA_DA_AREA / BAIXA_AUTONOMIA / RECUSADO_PELA_IA), ou None.
     Regras na descrição COMPLETA (o card só tem um trecho) e, se não pegarem, UMA chamada à
     IA cobrindo as duas checagens que tiverem `usar_ia` ligado.
     """
@@ -136,6 +137,8 @@ def _triagem(project: dict, full_description: str | None, config: dict) -> str |
     triagem = ai_writer.classify_project(project, full_description, config)
     if not triagem:
         return None
+    if triagem.get("recusado_pela_ia"):
+        return RECUSADO_PELA_IA
     if triagem.get("autonomia") is not None:
         log.info(
             f"Triagem '{project.get('title')}': autonomia {triagem['autonomia']}% — "

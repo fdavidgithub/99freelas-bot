@@ -146,3 +146,29 @@ def test_vazio_por_length_pede_raciocinio_baixo(openrouter, sem_sleep, caplog):
     assert "raciocínio=sim" in caplog.text
     assert openrouter["chamadas"][1]["json"]["reasoning"] == {"effort": "low"}
     assert "reasoning" not in openrouter["chamadas"][0]["json"]
+
+
+def test_content_filter_duas_vezes_sinaliza_recusa(openrouter, sem_sleep):
+    openrouter["respostas"] = [_vazio("content_filter"), _vazio("content_filter")]
+    r = ai_writer._generate_with_openrouter("p", "m")
+    assert r == "" and not r and isinstance(r, ai_writer._RecusadaPelaIA)
+    assert len(openrouter["chamadas"]) == 2
+    assert "reasoning" not in openrouter["chamadas"][1]["json"]  # content_filter não pede raciocínio baixo
+
+
+def test_vazio_por_outro_motivo_nao_sinaliza_recusa(openrouter, sem_sleep):
+    openrouter["respostas"] = [_vazio("stop"), _vazio("stop")]
+    r = ai_writer._generate_with_openrouter("p", "m")
+    assert r == "" and not isinstance(r, ai_writer._RecusadaPelaIA)
+
+
+def test_classify_project_content_filter_devolve_marcador(openrouter, sem_sleep):
+    openrouter["respostas"] = [_vazio("content_filter"), _vazio("content_filter")]
+    cfg = {"proposal": {"ia_provider": "openrouter", "ia_model": "m"}}
+    assert ai_writer.classify_project({"title": "t"}, "desc", cfg) == {"recusado_pela_ia": True}
+
+
+def test_classify_project_vazio_comum_segue_none(openrouter, sem_sleep):
+    openrouter["respostas"] = [_vazio("stop"), _vazio("stop")]
+    cfg = {"proposal": {"ia_provider": "openrouter", "ia_model": "m"}}
+    assert ai_writer.classify_project({"title": "t"}, "desc", cfg) is None

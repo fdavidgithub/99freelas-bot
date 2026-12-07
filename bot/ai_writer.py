@@ -307,6 +307,16 @@ def _build_user_prompt(
     )
 
 
+class _RecusadaPelaIA(str):
+    """
+    Resposta vazia (falsy, igual a "") cuja causa foi o filtro de conteúdo/recusa do modelo —
+    quem só testa `if not texto` não percebe diferença; classify_project checa o tipo.
+    """
+
+
+RECUSADA_PELA_IA = _RecusadaPelaIA("")
+
+
 def _generate_with_anthropic(user_prompt: str, model: str, system_prompt: str = _SYSTEM_PROMPT) -> str | None:
     api_key = os.environ.get("ANTHROPIC_API_KEY")
     if not api_key:
@@ -326,7 +336,11 @@ def _generate_with_anthropic(user_prompt: str, model: str, system_prompt: str = 
             system=system_prompt,
             messages=[{"role": "user", "content": user_prompt}],
         )
-        return "".join(block.text for block in response.content if block.type == "text").strip()
+        texto = "".join(block.text for block in response.content if block.type == "text").strip()
+        if not texto and getattr(response, "stop_reason", None) == "refusal":
+            log.warning("Anthropic recusou a resposta (stop_reason=refusal).")
+            return RECUSADA_PELA_IA
+        return texto
     except Exception as e:
         log.warning("Falha ao gerar proposta via Anthropic: %s", e)
         return None
@@ -402,6 +416,19 @@ def _gemini_marcar_cota_diaria(erro: Exception | None = None) -> None:
     log.warning("Gemini: sem IA pelas próximas %.1fh (cota diária).", espera / 3600)
 
 
+def _gemini_bloqueado(response) -> bool:
+    """True se a resposta vazia do Gemini foi filtro de segurança (candidato SAFETY ou prompt bloqueado)."""
+    try:
+        if getattr(getattr(response, "prompt_feedback", None), "block_reason", None):
+            return True
+        for c in getattr(response, "candidates", None) or []:
+            if "SAFETY" in str(getattr(c, "finish_reason", "")).upper():
+                return True
+    except Exception:
+        pass
+    return False
+
+
 def _generate_with_gemini(user_prompt: str, model: str, system_prompt: str = _SYSTEM_PROMPT) -> str | None:
     api_key = os.environ.get("GEMINI_API_KEY")
     if not api_key:
@@ -443,7 +470,11 @@ def _generate_with_gemini(user_prompt: str, model: str, system_prompt: str = _SY
                     thinking_config=genai_types.ThinkingConfig(thinking_budget=0),
                 ),
             )
-            return (response.text or "").strip()
+            texto = (response.text or "").strip()
+            if not texto and _gemini_bloqueado(response):
+                log.warning("Gemini bloqueou a resposta por segurança (SAFETY/prompt bloqueado).")
+                return RECUSADA_PELA_IA
+            return texto
         except Exception as e:
             transitorio = any(c in str(e) for c in ("503", "429", "UNAVAILABLE", "RESOURCE_EXHAUSTED"))
             log.warning("Falha ao gerar proposta via Gemini (tentativa %d/%d): %s", tentativa, len(esperas), e)
@@ -532,7 +563,8 @@ def _openrouter_chat(messages: list[dict], model: str, max_tokens: int) -> str |
             "" if vazio_visto else " — tentando de novo",
         )
         if vazio_visto:
-            return ""
+            # content_filter na 2ª vez também: recusa deliberada, não falha transitória.
+            return RECUSADA_PELA_IA if finish == "content_filter" else ""
         vazio_visto = True
         if finish == "length":
             # Tokens gastos raciocinando: pede esforço de raciocínio baixo (modelos sem
@@ -751,7 +783,9 @@ def classify_project(project: dict, full_description: str, config: dict) -> dict
     Autonomia ausente/inválida só omite as chaves — não invalida o resto (nunca barra por isso).
     1ª camada são as regras de filter.py (anuncio_de_freelancer, fora_da_area); esta confere os
     que passaram. None se a IA falhar ou responder fora do formato — o chamador segue normal
-    (na dúvida, nunca perde projeto).
+    (na dúvida, nunca perde projeto). Exceção: se a IA RECUSOU analisar por filtro de conteúdo
+    (resposta vazia com content_filter/SAFETY/refusal) devolve {"recusado_pela_ia": True} — o
+    chamador barra o projeto (ex: ferramenta de cheat/malware), pois o texto também seria recusado.
     """
     proposal_cfg = config.get("proposal", {})
     provider = _PROVIDERS.get(proposal_cfg.get("ia_provider", "anthropic"))
@@ -760,6 +794,8 @@ def classify_project(project: dict, full_description: str, config: dict) -> dict
     generate_fn, default_model = provider
     user_prompt = f"Título: {project.get('title', '')}\n\nDescrição:\n{full_description}"
     raw = generate_fn(user_prompt, proposal_cfg.get("ia_model", default_model), system_prompt=_CLASSIFY_SYSTEM_PROMPT)
+    if isinstance(raw, _RecusadaPelaIA):
+        return {"recusado_pela_ia": True}
     if not raw:
         return None
     cleaned = raw.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()

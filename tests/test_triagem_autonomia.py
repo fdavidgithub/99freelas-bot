@@ -209,3 +209,36 @@ def test_sem_botao_salva_html_e_guarda_so_os_20_mais_recentes(ia, tmp_path):
         submitter.prepare_proposal(Page(DESC, ()), project_99(), ATIVA, check_exclude=True)
     arquivos = list((tmp_path / "freelas99_debug").glob("*.html"))
     assert 1 <= len(arquivos) <= submitter.DEBUG_MAX_ARQUIVOS
+
+
+# --- recusa da IA por filtro de conteúdo (2026-12-07, projeto 803098: driver/cheat) -----------
+
+
+def test_recusa_da_ia_barra_na_triagem(ia):
+    ia["resposta"] = {"recusado_pela_ia": True}
+    assert submitter._triagem(project_99(), DESC, ATIVA) == submitter.RECUSADO_PELA_IA
+
+
+def test_recusa_da_ia_na_varredura_nao_gera_texto(ia, monkeypatch):
+    ia["resposta"] = {"recusado_pela_ia": True}
+
+    def nao_deve(*a, **k):
+        raise AssertionError("não deveria gerar texto de projeto recusado")
+
+    monkeypatch.setattr(ai_writer, "generate_proposal_text", nao_deve)
+    proposal, motivo = submitter.prepare_proposal(FakePage(DESC), project_99(), ATIVA, check_exclude=True)
+    assert proposal is None and motivo == submitter.RECUSADO_PELA_IA
+
+
+def test_ia_vazia_por_outro_motivo_segue_normal(ia):
+    ia["resposta"] = None  # classify_project devolve None em vazio comum
+    assert submitter._triagem(project_99(), DESC, ATIVA) is None
+
+
+def test_link_colado_nao_barra_por_recusa(ia):
+    ia["resposta"] = {"recusado_pela_ia": True}
+    try:
+        _, motivo = submitter.prepare_proposal(FakePage(DESC), project_99(), ATIVA, check_exclude=False)
+    except pytest.fail.Exception:
+        motivo = ""
+    assert ia["chamadas"] == 0 and motivo != submitter.RECUSADO_PELA_IA
