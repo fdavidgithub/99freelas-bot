@@ -103,3 +103,46 @@ def test_describe_file_imagem_e_pdf(openrouter):
 
 def test_provider_desconhecido_cita_openrouter():
     assert "'openrouter'" in ai_writer._PROVIDERS_HINT
+
+
+def _vazio(finish="stop", reasoning=None):
+    msg = {"role": "assistant", "content": None}
+    if reasoning:
+        msg["reasoning"] = reasoning
+    return _Resp(200, {"model": "vendor/modelo-x", "choices": [{"finish_reason": finish, "message": msg}]})
+
+
+@pytest.fixture
+def sem_sleep(monkeypatch):
+    monkeypatch.setattr(ai_writer.time, "sleep", lambda s: None)
+
+
+def test_resposta_normal_faz_uma_chamada_so(openrouter, sem_sleep, caplog):
+    openrouter["respostas"] = [_ok("texto")]
+    assert ai_writer._generate_with_openrouter("p", "m") == "texto"
+    assert len(openrouter["chamadas"]) == 1
+    assert not [r for r in caplog.records if r.levelname == "WARNING"]
+
+
+def test_200_vazio_e_depois_texto(openrouter, sem_sleep, caplog):
+    openrouter["respostas"] = [_vazio(), _ok("agora foi")]
+    assert ai_writer._generate_with_openrouter("p", "m") == "agora foi"
+    assert len(openrouter["chamadas"]) == 2
+    avisos = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+    assert len(avisos) == 1 and "vendor/modelo-x" in avisos[0] and "finish_reason=stop" in avisos[0]
+    assert "reasoning" not in openrouter["chamadas"][1]["json"]
+
+
+def test_200_vazio_duas_vezes_devolve_vazio(openrouter, sem_sleep, caplog):
+    openrouter["respostas"] = [_vazio(), _vazio()]
+    assert ai_writer._generate_with_openrouter("p", "m") == ""
+    assert len(openrouter["chamadas"]) == 2
+    assert len([r for r in caplog.records if r.levelname == "WARNING"]) == 2
+
+
+def test_vazio_por_length_pede_raciocinio_baixo(openrouter, sem_sleep, caplog):
+    openrouter["respostas"] = [_vazio("length", reasoning="pensando..."), _ok("ok")]
+    assert ai_writer._generate_with_openrouter("p", "m") == "ok"
+    assert "raciocínio=sim" in caplog.text
+    assert openrouter["chamadas"][1]["json"]["reasoning"] == {"effort": "low"}
+    assert "reasoning" not in openrouter["chamadas"][0]["json"]

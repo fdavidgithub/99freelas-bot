@@ -483,7 +483,11 @@ def _openrouter_chat(messages: list[dict], model: str, max_tokens: int) -> str |
     }
     payload = {"model": model, "messages": messages, "max_tokens": max_tokens}
     esperas = [0, 3, 8, 15]
-    for tentativa, espera in enumerate(esperas, start=1):
+    vazio_visto = False  # 200 sem texto: uma repetição extra, que não gasta as de 429/5xx
+    tentativa = 0
+    while tentativa < len(esperas):
+        espera = esperas[tentativa]
+        tentativa += 1
         if espera:
             time.sleep(espera)
         try:
@@ -506,13 +510,36 @@ def _openrouter_chat(messages: list[dict], model: str, max_tokens: int) -> str |
             log.warning("Falha ao gerar via OpenRouter (HTTP %s): %s", status, msg or data)
             return None
         try:
-            content = data["choices"][0]["message"]["content"]
+            escolha = data["choices"][0]
+            content = escolha["message"]["content"]
         except (KeyError, IndexError, TypeError):
             log.warning("OpenRouter devolveu resposta fora do formato esperado: %s", str(data)[:300])
             return None
         if isinstance(content, list):  # alguns modelos devolvem partes
             content = "".join(p.get("text", "") for p in content if isinstance(p, dict))
-        return (content or "").strip()
+        texto = (content or "").strip()
+        if texto:
+            return texto
+        # HTTP 200 sem texto (openrouter/auto pode rotear pra um modelo que gastou os tokens
+        # raciocinando, ou devolver content nulo): registra a causa e tenta mais UMA vez.
+        mensagem = escolha.get("message") if isinstance(escolha, dict) else None
+        mensagem = mensagem if isinstance(mensagem, dict) else {}
+        raciocinio = bool(mensagem.get("reasoning") or mensagem.get("reasoning_details"))
+        finish = escolha.get("finish_reason") if isinstance(escolha, dict) else None
+        log.warning(
+            "OpenRouter devolveu resposta vazia (modelo=%s, finish_reason=%s, raciocínio=%s)%s.",
+            data.get("model"), finish, "sim" if raciocinio else "não",
+            "" if vazio_visto else " — tentando de novo",
+        )
+        if vazio_visto:
+            return ""
+        vazio_visto = True
+        if finish == "length":
+            # Tokens gastos raciocinando: pede esforço de raciocínio baixo (modelos sem
+            # suporte ignoram o campo).
+            payload = {**payload, "reasoning": {"effort": "low"}}
+        time.sleep(2)
+        tentativa -= 1  # esta rodada não conta como tentativa de 429/5xx
     return None
 
 
