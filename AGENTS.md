@@ -20,7 +20,9 @@ Você **pode alterar o funcionamento do bot** quando isso aumentar o lucro esper
 
 ## Ambiente
 
-- Worktree: `/home/fdavid/orca/workspaces/99freelas-bot/test-99freelas`, branch `fdavidgithub/test/99freelas`.
+- **Onde o bot roda (desde 2026-12-07): Raspberry Pi 3B** (hostname `99freelas`, Raspberry Pi OS Lite 64 bits Bookworm, 1 GB de RAM), em `~/99freelas-bot`, venv `~/venv-99freelas`, Python 3.11, branch `fdavidgithub/test/99freelas` do GitHub (`origin`). Atualizar o Pi = `git pull` lá; `.env`, `config.yaml` e `data/` do Pi ficam fora do git (mudar lá direto). O PC é só desenvolvimento: **não rodar o `main.py` no PC** enquanto o Pi estiver no ar (mesmo bot do Telegram). A seção "Ao (re)iniciar a sessão" abaixo vale para o Pi; enquanto o PC não tiver SSH para o Pi, o monitoramento do log do Pi depende do usuário colar o log ou de dar esse acesso.
+- Pi 3 = memória no limite: atenção a tempo esgotado na checagem do botão (8 s) e a queda por falta de memória (processo some sem aviso no Telegram).
+- Worktree de desenvolvimento no PC: `/home/fdavid/orca/workspaces/99freelas-bot/test-99freelas`, branch `fdavidgithub/test/99freelas`.
 - Python/venv: `/home/fdavid/python_environments/99frelas-bot/bin/python` (vem do `.envrc`; não há `venv/` no repositório).
 - Testes: `$PY -m pytest` (484+ testes, cerca de 10s).
 - Logs: `logs/bot.log` (rotativo) e `logs/main.out` (stdout/stderr, quando iniciado em segundo plano).
