@@ -38,7 +38,7 @@ Você **pode alterar o funcionamento do bot** quando isso aumentar o lucro esper
 3. Arme o monitor (ferramenta Monitor, `timeout_ms` 1800000, rearmar a cada expiração), via SSH:
    ```bash
    ssh -o BatchMode=yes -o ServerAliveInterval=30 freelas 'cd ~/99freelas-bot
-   ( tail -n0 -F logs/bot.log 2>/dev/null | grep -E --line-buffered "WARNING|ERROR|CRITICAL|Traceback|Exception|Killed|[1-9][0-9]* projetos? novos|BAIXA_AUTONOMIA|FORA_DA_AREA|RECUSADO|ANUNCIO|Triagem |[Ee]nviad|preparar proposta|[Ii]gnorad|EXCLUIDO|Aguardando aprovação|Hot reload|Interrompido" ) &
+   ( tail -n0 -F logs/bot.log 2>/dev/null | grep -E --line-buffered "WARNING|ERROR|CRITICAL|Traceback|Exception|Killed|[1-9][0-9]* projetos? novos|BAIXA_AUTONOMIA|FORA_DA_AREA|RECUSADO|ANUNCIO|Triagem |[Ee]nviad|preparar proposta|[Ii]gnorad|EXCLUIDO|Aguardando aprovação|Hot reload|Interrompido|Sem botão" ) &
    ( tail -n0 -F logs/main.out 2>/dev/null | grep -E --line-buffered "Traceback|Killed|MemoryError|Segmentation" ) &
    while true; do
      if ! ps -eo args | grep -q "[b]in/python bot/main.py"; then echo "BOT_PARADO: main.py não está rodando no Pi"; sleep 300; fi
