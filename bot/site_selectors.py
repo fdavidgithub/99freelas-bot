@@ -60,13 +60,17 @@ PROJECTS_LIST_URL = (
     "https://www.99freelas.com.br/projects?order=mais-recentes"
     "&categoria=web-mobile-e-software"
     "&sub-categorias=desenvolvimento-mobile+desenvolvimento-web+desenvolvimento-desktop"
-    "+outra-web-mobile-e-software+ux-ui-e-web-design"
+    "+outra-web-mobile-e-software+ux-ui-e-web-design+banco-de-dados"
     # Esconde os "Projetos exclusivos" (só Premium nas primeiras ~24h, ícone
     # flat_project_exclusive.png no card). Parâmetro lido no projects-template.js do site
     # (checkbox "projetos não exclusivos"); testado em 2026-12-05: sem ele, 10/10 cards
     # eram exclusivos; com ele, nenhum.
     "&projetos-nao-exclusivos=true"
 )
+# Paginação da listagem (validado no HTML real em 2026-12-07): parâmetro `page=N` (10 cards por
+# página; o componente `.pagination-component` usa data-page). Máximo de páginas lidas por ciclo.
+PROJECTS_LIST_PAGE_PARAM = "page"
+LISTING_MAX_PAGES = 3
 # Todos os seletores de card abaixo foram validados contra o HTML real da listagem.
 PROJECT_CARD = "li.result-item"
 # data-id no próprio <li> é mais confiável que extrair o id da URL (usado como fonte

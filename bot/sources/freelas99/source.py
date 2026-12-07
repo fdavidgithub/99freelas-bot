@@ -233,9 +233,9 @@ class Freelas99Source(JobSource):
         # "retry_no_button": sem botão de propor na tentativa anterior (pode ser página
         # transitória) — reavalia quando o projeto reaparece na listagem.
         new_projects = [p for p in projects if self._precisa_avaliar(p["id"])]
-        log.info("%d projetos novos (de %d na página) ainda não avaliados.", len(new_projects), len(projects))
+        log.info("%d projetos novos (de %d lidos na listagem) ainda não avaliados.", len(new_projects), len(projects))
         if new_projects:
-            self.notify(f"🔎 Ciclo: {len(new_projects)} projeto(s) novo(s) de {len(projects)} na página")
+            self.notify(f"🔎 Ciclo: {len(new_projects)} projeto(s) novo(s) de {len(projects)} lidos na listagem")
 
         queued_count = 0
         for project in new_projects:
