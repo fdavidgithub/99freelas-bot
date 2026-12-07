@@ -28,6 +28,23 @@ def already_applied(project_id: str) -> bool:
         return project_id in data["applied"]
 
 
+# Status de "sem botão de propor": o projeto é REAVALIADO quando reaparece na listagem.
+RETRY_NO_BUTTON = "retry_no_button"
+
+
+def precisa_avaliar(project_id: str) -> bool:
+    """Regra única de "ainda precisa avaliar" (varredura do 99Freelas e paginação do scraper)."""
+    with _LOCK:
+        rec = _load()["applied"].get(project_id)
+    return rec is None or rec.get("status") == RETRY_NO_BUTTON
+
+
+def retry_no_button_ids() -> set[str]:
+    """Ids em espera de reavaliação (status retry_no_button)."""
+    with _LOCK:
+        return {pid for pid, rec in _load()["applied"].items() if rec.get("status") == RETRY_NO_BUTTON}
+
+
 def register_application(
     project_id: str, title: str, status: str, detail: str = "", extra: dict | None = None
 ) -> None:

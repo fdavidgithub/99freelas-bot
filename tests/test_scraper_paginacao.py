@@ -129,3 +129,22 @@ def test_falha_na_pagina_1_propaga():
 def test_url_inclui_banco_de_dados_e_desktop():
     assert "banco-de-dados" in sel.PROJECTS_LIST_URL
     assert "desenvolvimento-desktop" in sel.PROJECTS_LIST_URL
+
+
+def test_retry_no_button_na_pagina_2_continua_lendo():
+    # caso real 802688: página 1 toda avaliada (status final), o retry_no_button está na 2
+    storage.register_application("1", "t", status="sent")
+    storage.register_application("2", "t", status="failed")
+    storage.register_application("3", "t", status=storage.RETRY_NO_BUTTON, extra={"tentativas": 1})
+    page = FakePage([["1", "2"], ["3"], ["4"]])
+    assert "3" in ids(scraper.fetch_open_projects(page))
+    assert len(page.urls) >= 2
+
+
+def test_retry_no_button_fora_da_listagem_le_ate_o_limite():
+    # projeto em espera que não aparece nas páginas: segue lendo, mas só até max_pages
+    storage.register_application("1", "t", status="sent")
+    storage.register_application("9", "t", status=storage.RETRY_NO_BUTTON)
+    page = FakePage([["1"], ["1b"], ["1c"], ["1d"]])
+    scraper.fetch_open_projects(page)
+    assert len(page.urls) == sel.LISTING_MAX_PAGES

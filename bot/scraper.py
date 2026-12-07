@@ -6,7 +6,7 @@ from playwright.sync_api import Page
 
 from bot import site_selectors as sel
 from bot.logger_setup import get_logger
-from bot.storage import already_applied
+from bot.storage import precisa_avaliar, retry_no_button_ids
 from bot.utils import minutes_since_epoch_ms, parse_relative_time_minutes
 
 log = get_logger(__name__)
@@ -90,7 +90,8 @@ def fetch_open_projects(page: Page, max_items: int = 30, max_pages: int | None =
     Lê até `max_pages` páginas (default `sel.LISTING_MAX_PAGES`), na MESMA Page, pra não
     perder projetos que caíram pra página 2+ com o bot parado ou numa rajada de publicações.
     Para cedo se uma página vier sem cards ou se todos os cards dela já foram avaliados
-    (as páginas seguintes são mais antigas, então também já foram). Sem ids repetidos.
+    (as páginas seguintes são mais antigas, então também já foram), exceto se
+    houver projeto em `retry_no_button` ainda não visto — esse precisa reaparecer pra ser reavaliado. Sem ids repetidos.
 
     NOTA: "budget" sempre vem None — a listagem não mostra orçamento, só a página do
     projeto/proposta (ver PROJECT_CARD_BUDGET ausente em site_selectors.py).
@@ -121,7 +122,10 @@ def fetch_open_projects(page: Page, max_items: int = 30, max_pages: int | None =
         novos = [p for p in da_pagina if p["id"] not in vistos]
         vistos.update(p["id"] for p in novos)
         projects.extend(novos)
-        if all(already_applied(p["id"]) for p in da_pagina):
+        # Para quando a página toda já foi avaliada — mas projeto em "retry_no_button" conta como
+        # NÃO avaliado: enquanto algum não tiver reaparecido nas páginas lidas, segue lendo
+        # (caso real 802688, que estava na página 2 e nunca mais era reavaliado).
+        if not any(precisa_avaliar(p["id"]) for p in da_pagina) and not (retry_no_button_ids() - vistos):
             break
 
     return projects

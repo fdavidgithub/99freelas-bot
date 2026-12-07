@@ -23,7 +23,7 @@ from bot.utils import format_currency_br, parse_currency
 
 log = get_logger(__name__)
 
-RETRY_NO_BUTTON = "retry_no_button"
+RETRY_NO_BUTTON = storage.RETRY_NO_BUTTON
 MAX_TENTATIVAS_SEM_BOTAO = 3
 
 
@@ -310,8 +310,7 @@ class Freelas99Source(JobSource):
 
     @staticmethod
     def _precisa_avaliar(project_id: str) -> bool:
-        rec = storage.get_application(project_id)
-        return rec is None or rec.get("status") == RETRY_NO_BUTTON
+        return storage.precisa_avaliar(project_id)
 
     @staticmethod
     def _adiar_sem_botao(project: dict, reason: str) -> bool:
