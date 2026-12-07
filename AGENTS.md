@@ -20,7 +20,7 @@ Você **pode alterar o funcionamento do bot** quando isso aumentar o lucro esper
 
 ## Ambiente
 
-- **Onde o bot roda (desde 2026-12-07): Raspberry Pi 3B** (hostname `99freelas`, Raspberry Pi OS Lite 64 bits Bookworm, 1 GB de RAM), em `~/99freelas-bot`, venv `~/venv-99freelas`, Python 3.11, branch `fdavidgithub/test/99freelas` do GitHub (`origin`). Atualizar o Pi = `git pull` lá; `.env`, `config.yaml` e `data/` do Pi ficam fora do git (mudar lá direto). O PC é só desenvolvimento: **não rodar o `main.py` no PC** enquanto o Pi estiver no ar (mesmo bot do Telegram). Acesso do PC: `ssh 99freelas` (chave já configurada, sem senha; use `-o BatchMode=yes`). O agente pode ler o log, editar o `config.yaml` do Pi (com backup antes, validando o YAML) e fazer `git pull` lá — autorizado pelo usuário em 2026-12-07.
+- **Onde o bot roda (desde 2026-12-07): Raspberry Pi 3B** (hostname `freelas`, acesso `ssh freelas` desde 2026-12-07 11:15 — antes era `99freelas`; Raspberry Pi OS Lite 64 bits Bookworm, 1 GB de RAM), em `~/99freelas-bot`, venv `~/venv-99freelas`, Python 3.11, branch `fdavidgithub/test/99freelas` do GitHub (`origin`). Atualizar o Pi = `git pull` lá; `.env`, `config.yaml` e `data/` do Pi ficam fora do git (mudar lá direto). O PC é só desenvolvimento: **não rodar o `main.py` no PC** enquanto o Pi estiver no ar (mesmo bot do Telegram). Acesso do PC: `ssh freelas` (chave já configurada, sem senha; use `-o BatchMode=yes`). O agente pode ler o log, editar o `config.yaml` do Pi (com backup antes, validando o YAML) e fazer `git pull` lá — autorizado pelo usuário em 2026-12-07.
 - Pi 3 = memória no limite: atenção a tempo esgotado na checagem do botão (8 s) e a queda por falta de memória (processo some sem aviso no Telegram).
 - Worktree de desenvolvimento no PC: `/home/fdavid/orca/workspaces/99freelas-bot/test-99freelas`, branch `fdavidgithub/test/99freelas`.
 - Python/venv: `/home/fdavid/python_environments/99frelas-bot/bin/python` (vem do `.envrc`; não há `venv/` no repositório).
@@ -30,19 +30,20 @@ Você **pode alterar o funcionamento do bot** quando isso aumentar o lucro esper
 
 ## Ao (re)iniciar a sessão
 
-1. Veja se o bot está rodando no Pi: `ssh -o BatchMode=yes 99freelas 'pgrep -af "bot/main.py"'`.
+1. Veja se o bot está rodando no Pi: `ssh -o BatchMode=yes freelas 'ps -eo pid,args | grep "[b]ot/main.py"'`.
 2. Se não estiver, inicie no Pi em segundo plano:
-   `ssh 99freelas 'cd ~/99freelas-bot && nohup ~/venv-99freelas/bin/python bot/main.py >> logs/main.out 2>&1 &'`
+   `ssh freelas 'cd ~/99freelas-bot && setsid nohup ~/venv-99freelas/bin/python bot/main.py >> logs/main.out 2>&1 < /dev/null &'` (o bot NÃO sobe sozinho no boot do Pi)
    Nunca rode o `main.py` no PC nem na VPS Oracle ao mesmo tempo (mesmo bot do Telegram).
 3. Arme o monitor (ferramenta Monitor, `timeout_ms` 1800000, rearmar a cada expiração), via SSH:
    ```bash
-   ssh -o BatchMode=yes -o ServerAliveInterval=30 99freelas 'cd ~/99freelas-bot
-   ( tail -n0 -F logs/bot.log logs/main.out 2>/dev/null | grep -E --line-buffered "WARNING|ERROR|CRITICAL|Traceback|Exception|Killed|[1-9][0-9]* projetos? novos|BAIXA_AUTONOMIA|FORA_DA_AREA|ANUNCIO|Triagem |[Ee]nviad|preparar proposta|[Ii]gnorad|EXCLUIDO|Aguardando aprovação|Hot reload" ) &
+   ssh -o BatchMode=yes -o ServerAliveInterval=30 freelas 'cd ~/99freelas-bot
+   ( tail -n0 -F logs/bot.log 2>/dev/null | grep -E --line-buffered "WARNING|ERROR|CRITICAL|Traceback|Exception|Killed|[1-9][0-9]* projetos? novos|BAIXA_AUTONOMIA|FORA_DA_AREA|RECUSADO|ANUNCIO|Triagem |[Ee]nviad|preparar proposta|[Ii]gnorad|EXCLUIDO|Aguardando aprovação|Hot reload|Interrompido" ) &
+   ( tail -n0 -F logs/main.out 2>/dev/null | grep -E --line-buffered "Traceback|Killed|MemoryError|Segmentation" ) &
    while true; do
-     if ! pgrep -f "^python bot/main.py|venv-99freelas/bin/python bot/main.py" >/dev/null; then echo "BOT_PARADO: main.py não está rodando no Pi"; sleep 300; fi
+     if ! ps -eo args | grep -q "[b]in/python bot/main.py"; then echo "BOT_PARADO: main.py não está rodando no Pi"; sleep 300; fi
      free -m | awk "/Mem:/ { if (\$7 < 120) print \"MEMORIA_BAIXA no Pi: \" \$7 \" MB disponíveis\" }"
      sleep 30
-   done' || echo "SSH_CAIU: conexão com o Pi perdida"
+   done' || echo "SSH_CAIU: conexão com o Pi perdida (ou monitor expirou)"
    ```
    Cuidado: `pgrep -f "python bot/main.py"` rodado no PC casa com a própria linha de comando do shell — nunca usar o resultado dele para `kill`.
    O reset isolado de `getUpdates` ("Connection reset by peer") é ruído conhecido: o offset só avança depois de sucesso, então nenhum clique se perde (triado em 2026-12-06). Desde 2026-12-06 o `getUpdates` refaz a chamada 2 vezes antes de logar, então cada WARNING dele já significa 3 falhas seguidas e o monitor avisa todos.
