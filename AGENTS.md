@@ -31,8 +31,9 @@ Você **pode alterar o funcionamento do bot** quando isso aumentar o lucro esper
 ## Ao (re)iniciar a sessão
 
 1. Veja se o bot está rodando no Pi: `ssh -o BatchMode=yes freelas 'ps -eo pid,args | grep "[b]ot/main.py"'`.
-2. Se não estiver, inicie no Pi em segundo plano:
-   `ssh freelas 'cd ~/99freelas-bot && setsid nohup ~/venv-99freelas/bin/python bot/main.py >> logs/main.out 2>&1 < /dev/null &'` (o bot NÃO sobe sozinho no boot do Pi)
+2. O bot é um **serviço do systemd no Pi** (`99freelas-bot.service`, desde 2026-12-07): sobe no boot e é religado 30 s depois de cair (`Restart=always`). Saída em `logs/main.out`. Comandos (sudo sem senha no Pi):
+   `ssh freelas 'systemctl status 99freelas-bot --no-pager'` · `sudo systemctl restart|stop|start 99freelas-bot` · `journalctl -u 99freelas-bot`.
+   Nunca iniciar o bot à mão (`nohup`) no Pi: ficariam dois bots no mesmo Telegram. Para parar de verdade, `sudo systemctl stop` (um `kill` sozinho faz o systemd religar). Ao procurar o processo, use `systemctl show -p MainPID 99freelas-bot` em vez de `ps | grep`, que casa com a própria linha do shell.
    Nunca rode o `main.py` no PC nem na VPS Oracle ao mesmo tempo (mesmo bot do Telegram).
 3. Arme o monitor (ferramenta Monitor, `timeout_ms` 1800000, rearmar a cada expiração), via SSH:
    ```bash
