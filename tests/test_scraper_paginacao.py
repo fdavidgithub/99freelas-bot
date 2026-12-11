@@ -129,6 +129,7 @@ def test_falha_na_pagina_1_propaga():
 def test_url_inclui_banco_de_dados_e_desktop():
     assert "banco-de-dados" in sel.PROJECTS_LIST_URL
     assert "desenvolvimento-desktop" in sel.PROJECTS_LIST_URL
+    assert "criacao-e-integracao-com-ia" in sel.PROJECTS_LIST_URL
 
 
 def test_retry_no_button_na_pagina_2_continua_lendo():

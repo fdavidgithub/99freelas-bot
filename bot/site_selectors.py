@@ -56,11 +56,13 @@ LOGIN_SUCCESS_MARKER = "a[href^='/user/']"
 # e UX/UI e web design. Ajustada manualmente pelo usuário — não é um chute.
 # 2026-12-07 (pedido do usuário): somou "desenvolvimento-desktop" (slug confirmado no HTML
 # da página de categoria) porque o projeto 803055 (leitura de PDFs/extratos) não aparecia.
+# 2026-12-11: somou "criacao-e-integracao-com-ia" (slug do data-nome-url da página de categoria)
+# porque automação/n8n/WhatsApp com IA (ex: 804299, 804438) caem nessa subcategoria e o bot não via.
 PROJECTS_LIST_URL = (
     "https://www.99freelas.com.br/projects?order=mais-recentes"
     "&categoria=web-mobile-e-software"
     "&sub-categorias=desenvolvimento-mobile+desenvolvimento-web+desenvolvimento-desktop"
-    "+outra-web-mobile-e-software+ux-ui-e-web-design+banco-de-dados"
+    "+outra-web-mobile-e-software+ux-ui-e-web-design+banco-de-dados+criacao-e-integracao-com-ia"
     # Esconde os "Projetos exclusivos" (só Premium nas primeiras ~24h, ícone
     # flat_project_exclusive.png no card). Parâmetro lido no projects-template.js do site
     # (checkbox "projetos não exclusivos"); testado em 2026-12-05: sem ele, 10/10 cards
