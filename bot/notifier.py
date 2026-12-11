@@ -33,6 +33,15 @@ def notify_activity(text: str, tag: str = "") -> None:
     telegram_api.send_message(f"{tag} {text}" if tag else text)
 
 
+def alertas_ativos() -> bool:
+    """
+    ALERTAS_TELEGRAM=false (default true) silencia no Telegram os alertas sobre o bot em si:
+    erros encaminhados (WARNING/ERROR) e o status de ciclo de vida (`notify_bot_status`).
+    Lida a cada envio (não no import), pra valer depois do hot reload.
+    """
+    return os.environ.get("ALERTAS_TELEGRAM", "true").strip().lower() not in ("false", "0", "no", "off")
+
+
 class TelegramErrorHandler(logging.Handler):
     """
     Encaminha WARNING/ERROR de qualquer módulo pro Telegram, com módulo de origem e a
@@ -50,7 +59,7 @@ class TelegramErrorHandler(logging.Handler):
         self._sending = False
 
     def emit(self, record: logging.LogRecord) -> None:
-        if self._sending or record.name in self._IGNORED_LOGGERS:
+        if self._sending or record.name in self._IGNORED_LOGGERS or not alertas_ativos():
             return
         try:
             msg = record.getMessage()
@@ -117,6 +126,9 @@ def notify_bot_status(event: str, detail: str = "", simulated: bool = False) -> 
     simulated: True quando vem de bot/dry_run.py — prefixa a mensagem pra nunca ser
     confundida com o status do bot real rodando em produção.
     """
+    if not alertas_ativos():
+        log.info("Status do bot (%s) não enviado ao Telegram (ALERTAS_TELEGRAM=false): %s", event, detail)
+        return
     emoji = _STATUS_EMOJI.get(event, "ℹ️")
     titulo = _STATUS_TITLE.get(event, event)
     if simulated:
